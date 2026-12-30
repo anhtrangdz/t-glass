@@ -4,13 +4,13 @@
     {
       "id": "io.github.anhtrangdz.tglass",
       "name": "T-Glass",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Nền Dynamic Island cho SE 3. Chỉnh độ tối ở cả ba kiểu nền, xử lý nền sóng nhạc và cập nhật khi Island đổi kích thước. Cảm hứng từ mineland của Huy Nguyễn (34306).",
-      "file": "packages/io.github.anhtrangdz.tglass-0.2.0.json",
-      "sha256": "b2e5b9e01b9c68a543fabb7e781804a935130a503b8c1d08d2fc79190675d4db"
+      "description": "Nền và viền Dynamic Island cho SE 3. Giữ sóng nhạc gốc, gom cập nhật khi thu phóng. Cảm hứng từ mineland của Huy Nguyễn (34306).",
+      "file": "packages/io.github.anhtrangdz.tglass-0.3.0.json",
+      "sha256": "d7ee539025bba8e659686c35a2b0e498577558ef41ea81396419b86631dccff8"
     }
   ]
 }

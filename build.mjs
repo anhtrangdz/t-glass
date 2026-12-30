@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const read = file => readFileSync(join(root, file), 'utf8').replaceAll('\r\n', '\n');
 const encode = value => JSON.stringify(value, null, 2) + '\n';
 const { prefs, ...meta } = JSON.parse(read('manifest.json'));
-const script = read('tweak.js');
+const script = read('effects.js') + '\n' + read('tweak.js');
 new Script(script, { filename: 'tweak.js' });
 const pkg = encode({ ...meta, prefs, script });
 const file = 'packages/' + meta.id + '-' + meta.version + '.json';

@@ -1,11 +1,11 @@
 {
   "id": "io.github.anhtrangdz.tglass",
   "name": "T-Glass",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Nền Dynamic Island cho SE 3. Chỉnh độ tối ở cả ba kiểu nền, xử lý nền sóng nhạc và cập nhật khi Island đổi kích thước. Cảm hứng từ mineland của Huy Nguyễn (34306).",
+  "description": "Nền và viền Dynamic Island cho SE 3. Giữ sóng nhạc gốc, gom cập nhật khi thu phóng. Cảm hứng từ mineland của Huy Nguyễn (34306).",
   "prefs": [
     {
       "kind": "choice",
@@ -32,6 +32,55 @@
       "key": "wave",
       "title": "Bỏ nền đen quanh sóng nhạc",
       "default": true
+    },
+    {
+      "kind": "switch",
+      "key": "deepWave",
+      "title": "Xử lý cả lớp phủ tối của sóng",
+      "default": true
+    },
+    {
+      "kind": "choice",
+      "key": "edge",
+      "title": "Hiệu ứng viền",
+      "options": ["Off", "Comet", "Edge Light", "Breathing", "Rainbow Flow", "Aurora", "Expand Ripple", "Music Glow", "Music Progress", "Battery Ring", "Charging Flow"],
+      "default": "Off"
+    },
+    {
+      "kind": "choice",
+      "key": "power",
+      "title": "Chuyển động",
+      "options": ["Eco", "Balanced"],
+      "default": "Balanced"
+    },
+    {
+      "kind": "choice",
+      "key": "accent",
+      "title": "Màu viền",
+      "options": ["Music Tint", "Ice", "White", "Violet", "Mint", "Peach"],
+      "default": "Ice"
+    },
+    {
+      "kind": "slider",
+      "key": "seconds",
+      "title": "Thời gian một vòng (giây)",
+      "min": 2, "max": 10, "step": 1, "default": 4
+    },
+    {
+      "kind": "slider",
+      "key": "line",
+      "title": "Độ dày viền (pt)",
+      "min": 0.5, "max": 2, "step": 0.5, "default": 1
+    },
+    {
+      "kind": "switch",
+      "key": "minimal",
+      "title": "Ẩn nền và viền khi Island trống",
+      "default": false
+    },
+    {
+      "kind": "note",
+      "title": "Eco giữ viền tĩnh. Music Tint dùng màu iOS cung cấp. Hiệu ứng nhạc và pin cần dữ liệu tương ứng. Chọn Off để chỉ dùng nền."
     },
     {
       "kind": "switch",
