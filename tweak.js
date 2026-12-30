@@ -4,10 +4,13 @@ const WINDOW = "SBSystemApertureWindow";
 const CONTAINER = "SBSystemApertureContainerView";
 const CONTENT = "_SBSystemApertureContainerViewContentView";
 const TAG = 0x54474c53;
+const Color = cls("UIColor");
+const black = Color.blackColor(), clear = Color.clearColor();
 const nameOf = v => String(v.class());
 // JS wrappers for one native view are not guaranteed to be identical.
 const same = (a, b) => a === b || !!(a && b && a.isEqual_(b));
 const records = [];
+const spare = {};
 let enabled = true, lastReport = "", lastTree = "", busy = false;
 
 function report(text) {
@@ -21,27 +24,19 @@ function fits(rect) {
     w >= 16 && w <= Math.max(device.width, device.height) + 2 && w >= h * 0.8;
 }
 
-function material() {
-  const glass = cls("UIGlassEffect");
-  if (glass) {
-    try {
-      const effect = glass.effectWithStyle_(1); // UIGlassEffectStyleClear
-      if (effect) return { effect, type: "Liquid Glass" };
-    } catch (_) {}
-  }
-  const blur = cls("UIBlurEffect");
-  const effect = blur && blur.effectWithStyle_(16); // systemUltraThinMaterialDark
-  if (!effect) throw Error("No available material");
-  return { effect, type: "Blur" };
-}
-
 function undo(record) {
   const v = record.view;
   if (record.kind === "glass") {
     record.overlay.removeFromSuperview();
+    record.view = null;
+    record.geometry = null;
+    // whenGone retains each registered view. Reuse detached views on mode changes.
+    if (!spare[record.mode]) spare[record.mode] = record;
   } else if (record.kind === "hidden") {
     v.setHidden_(false);
-  } else if (same(v.backgroundColor(), record.clear)) {
+  } else if (record.kind === "opaque") {
+    v.setOpaque_(true);
+  } else if (same(v.backgroundColor(), clear)) {
     v.setBackgroundColor_(record.color);
   }
 }
@@ -75,41 +70,70 @@ function hideDecoration(view) {
 
 function solidBlack(color) {
   if (!color) return false;
-  if (same(color, cls("UIColor").blackColor())) return true;
-  return /^(?:UIExtendedGrayColorSpace 0 1|UIExtendedSRGBColorSpace 0 0 0 1)$/.test(String(color));
+  if (same(color, black)) return true;
+  return /^UI(?:Extended)?(?:GrayColorSpace 0|SRGBColorSpace 0 0 0) 1$/.test(String(color));
 }
 
 // A container can draw its own fill. Never hide it or change its alpha.
 function clearFill(view) {
   let rec = findRecord(view, "fill");
   const color = view.backgroundColor();
-  if (rec && same(color, rec.clear)) { rec.live = true; return; }
+  if (rec && same(color, clear)) { rec.live = true; return; }
   if (!solidBlack(color)) return;
   if (!rec) {
-    rec = { kind: "fill", view, color, clear: cls("UIColor").clearColor() };
+    rec = { kind: "fill", view, color };
     records.push(rec);
   }
   rec.live = true;
-  view.setBackgroundColor_(rec.clear);
+  view.setBackgroundColor_(clear);
 }
 
-function addGlass(host, tint) {
-  const box = host.bounds();
-  if (!fits(box)) return;
+function newSurface(mode) {
+  let overlay = null, type = mode;
+  if (mode === "Liquid Glass") {
+    try {
+      const glass = cls("UIGlassEffect");
+      const effect = glass && glass.effectWithStyle_(1); // UIGlassEffectStyleClear
+      if (effect) overlay = cls("UIVisualEffectView").alloc().initWithEffect_(effect);
+    } catch (_) {}
+    if (!overlay) type = "Glass Lite";
+  }
+  if (!overlay) overlay = cls("UIView").alloc().initWithFrame_([0, 0, 0, 0]);
+  overlay.setTag_(TAG);
+  overlay.setUserInteractionEnabled_(false);
+  overlay.setOpaque_(false);
+  if (overlay.respondsToSelector_("setAccessibilityElementsHidden:")) {
+    overlay.setAccessibilityElementsHidden_(true);
+  }
+  overlay.setAutoresizingMask_(18);
+  overlay.setClipsToBounds_(true);
+  if (type === "Glass Lite") {
+    const layer = overlay.layer();
+    layer.setBorderColor_(Color.colorWithWhite_alpha_(1, 0.36).CGColor());
+    layer.setBorderWidth_(1 / (device.scale || 2));
+  }
+  whenGone(overlay, "setHidden:", 1);
+  return { overlay, type, mode, kind: "glass" };
+}
+
+function applyTint(rec, tint) {
+  if (rec.tint === tint) return;
+  const surface = rec.type === "Liquid Glass" ? rec.overlay.contentView() : rec.overlay;
+  surface.setBackgroundColor_(tint ? Color.colorWithWhite_alpha_(0, tint / 100) : clear);
+  rec.tint = tint;
+}
+
+function addGlass(host, box, mode, tint) {
   let rec = findRecord(host, "glass");
+  if (rec && rec.mode !== mode) {
+    undo(rec);
+    records.splice(records.indexOf(rec), 1);
+    rec = null;
+  }
   if (!rec) {
-    const { effect, type } = material();
-    const overlay = cls("UIVisualEffectView").alloc().initWithEffect_(effect);
-    if (!overlay) throw Error("Cannot create effect view");
-    overlay.setTag_(TAG);
-    overlay.setUserInteractionEnabled_(false);
-    if (overlay.respondsToSelector_("setAccessibilityElementsHidden:")) {
-      overlay.setAccessibilityElementsHidden_(true);
-    }
-    overlay.setAutoresizingMask_(18); // flexible width and height
-    overlay.setClipsToBounds_(true);
-    whenGone(overlay, "setHidden:", 1);
-    rec = { kind: "glass", view: host, overlay, type };
+    rec = spare[mode] || newSurface(mode);
+    delete spare[mode];
+    rec.view = host;
     records.push(rec);
   }
   rec.live = true;
@@ -122,11 +146,7 @@ function addGlass(host, tint) {
     glass.layer().setCornerRadius_(radius);
     rec.geometry = geometry;
   }
-  if (rec.tint !== tint) {
-    const color = cls("UIColor").colorWithWhite_alpha_(0, tint / 100);
-    glass.contentView().setBackgroundColor_(color);
-    rec.tint = tint;
-  }
+  applyTint(rec, tint);
   if (!same(glass.superview(), host)) host.insertSubview_atIndex_(glass, 0);
 }
 
@@ -152,28 +172,101 @@ function backgroundParents(win) {
 
 const namedDecor = /^_?SB(?:SystemAperture)?GainMapView$|^_?SBSystemAperture(?:Container)?BackgroundView$/;
 const skipTree = /(?:Label|Text|Button|Control$|ImageView|HostingView|ActivityView|IndicatorView|Privacy|Camera|Microphone|Glyph|RemoteView|Snapshot|IconView)/;
+const waveName = /(?:Waveform|Equalizer|AudioVisualizer)View$/i;
+const protectedContent = /Label|Text|Button|Control$|ImageView|Artwork|Privacy|Camera|Microphone|Glyph|Snapshot|IconView|Slider|Transport/i;
 
-function inspect(win, diagnostic) {
+// Only clear the backing of a recognized waveform. Individual equalizer bars
+// and artwork layers can legitimately be black and must never be recolored.
+function waveBackings(wave, targets) {
+  targets.push(wave);
+  for (const key of ["barsContainerView", "barsView"]) {
+    try {
+      if (!wave.respondsToSelector_(key)) continue;
+      const bars = wave.call(key);
+      if (bars && bars.isDescendantOfView_(wave) &&
+          !targets.some(v => same(v, bars))) targets.push(bars);
+    } catch (_) { /* optional MediaControls accessor */ }
+  }
+  let child = wave;
+  for (let i = 0; i < 2; i++) {
+    const wrapper = child.superview();
+    if (!wrapper || nameOf(wrapper) !== "UIView") break;
+    const [, , w, h] = wrapper.bounds();
+    const [, , cw, ch] = child.bounds();
+    if (cw < 6 || ch < 6 || Math.abs(w - cw) > 6 || Math.abs(h - ch) > 6) break;
+    const children = wrapper.subviews() || [];
+    if (children.length > 2 || !same(children[children.length - 1], child)) break;
+    if (children.length === 2) {
+      const plate = children[0];
+      if (nameOf(plate) !== "UIView" || plate.isUserInteractionEnabled() ||
+          (plate.subviews() || []).length || Math.abs(plate.bounds()[2] - w) > 2 ||
+          Math.abs(plate.bounds()[3] - h) > 2) break;
+      targets.push(plate);
+    }
+    targets.push(wrapper);
+    child = wrapper;
+  }
+}
+
+function clearWave(view) {
+  clearFill(view);
+  // A view with a transparent fill but opaque backing can still draw a black tile.
+  let rec = findRecord(view, "opaque");
+  if (view.isOpaque()) {
+    if (!rec) {
+      whenGone(view, "setOpaque:", 1);
+      rec = { kind: "opaque", view };
+      records.push(rec);
+    }
+    view.setOpaque_(false);
+  }
+  if (rec) rec.live = true;
+}
+
+function inspect(win, diagnostic, fixWave) {
   const parents = backgroundParents(win);
-  const hosts = [], fills = [], decorations = [], lines = [];
+  const hosts = [], fills = [], decorations = [], lines = [], waves = [];
   const plates = [];
-  let budget = 80;
+  let budget = 80, mediaBudget = 40;
+  function trace(depth, name, view) {
+    if (!diagnostic) return;
+    const rect = view.bounds();
+    lines.push(depth + ":" + name + " " + Math.round(rect[2]) + "x" + Math.round(rect[3]));
+  }
+  function media(root, depth) {
+    if (depth > 8 || mediaBudget <= 0 || (!fixWave && !diagnostic)) return;
+    for (const v of root.subviews() || []) {
+      if (--mediaBudget < 0) return;
+      const name = nameOf(v);
+      trace(depth, name, v);
+      if (waveName.test(name)) {
+        if (fixWave) waveBackings(v, waves);
+      } else if (!protectedContent.test(name)) media(v, depth + 1);
+    }
+  }
   function visit(view, depth, inside, background, legacy) {
     if (depth > 10 || budget-- <= 0) return false;
     const name = nameOf(view);
-    if (name === "UIVisualEffectView" && view.tag() === TAG) {
+    if ((name === "UIVisualEffectView" || name === "UIView") && view.tag() === TAG) {
       // A prior jinsb session may have left a hidden effect behind.
       if (view.isHidden() && !records.some(r => same(r.overlay, view))) view.removeFromSuperview();
       return true;
     }
-    const rect = view.bounds();
-    if (diagnostic) lines.push(depth + ":" + name + " " + Math.round(rect[2]) + "x" + Math.round(rect[3]));
+    trace(depth, name, view);
+    if (waveName.test(name)) {
+      if (fixWave) waveBackings(view, waves);
+      return false;
+    }
+    if (/(?:Hosting|Activity)View/.test(name)) media(view, 0);
     if (skipTree.test(name)) return false;
     const host = name === CONTAINER;
     const content = name === CONTENT;
-    if (host && fits(rect)) hosts.push(view);
-    if ((host || content) && fits(rect)) fills.push(view);
-    if (content) return false;
+    if (host || content) {
+      const box = view.bounds();
+      if (host && fits(box)) hosts.push({ view, box });
+      fills.push(view);
+      if (content) { media(view, 0); return false; }
+    }
     const known = namedDecor.test(name);
     const parent = parents.some(p => same(p, view));
     const isBackground = background || parent || known;
@@ -190,11 +283,11 @@ function inspect(win, diagnostic) {
     if (budget <= 0 || !pure) return false;
     // No positional match alone may hide a system view. Retain all content,
     // buttons, privacy indicators and unknown subtrees.
-    const plain = name === "UIView" && !view.isUserInteractionEnabled();
-    const blackLeaf = !subs.length && name === "UIView" && fits(rect) &&
+    const plain = name === "UIView" && !subs.length;
+    const blackLeaf = plain && fits(view.bounds()) &&
       solidBlack(view.backgroundColor());
     if (known || parent || (blackLeaf && (inside || isBackground)) ||
-        (legacy && plain && fits(rect) && !subs.length)) {
+        (legacy && plain && fits(view.bounds()) && !view.isUserInteractionEnabled())) {
       decorations.push(view);
     } else if (blackLeaf && !inside) {
       // Some versions put the opaque plate in a separate branch behind the
@@ -206,49 +299,62 @@ function inspect(win, diagnostic) {
   visit(win, 0, false, false, false);
   if (plates.length && hosts.length) {
     const inWindow = v => v.convertRect_toView_(v.bounds(), win);
-    const boxes = hosts.map(inWindow);
+    const boxes = hosts.map(h => inWindow(h.view));
     for (const { view, first } of plates) {
       if (first >= boxes.length) continue;
       const frame = inWindow(view);
-      if (fits(frame) && boxes.some((box, i) => i >= first &&
-          box.every((n, k) => Math.abs(n - frame[k]) <= 2))) decorations.push(view);
+      if (fits(frame) && boxes.some((box, i) => {
+        if (i < first) return false;
+        if (box.every((n, k) => Math.abs(n - frame[k]) <= 2)) return true;
+        // Compact center plate can persist under a wider music presentation.
+        const [x, y, w, h] = frame;
+        return h >= 16 && h <= 52 && w >= h * 1.8 && w < box[2] && h <= box[3] + 2 &&
+          Math.abs(x + w / 2 - box[0] - box[2] / 2) <= 3 &&
+          Math.abs(y + h / 2 - box[1] - box[3] / 2) <= 3 && !view.isUserInteractionEnabled();
+      })) decorations.push(view);
     }
   }
-  return { hosts, fills, decorations, lines };
+  return { hosts, fills, decorations, lines, waves };
 }
 
-function refresh() {
+let windows = [], mode = "Original", tint = 25, diagnostic = false, fixWave = true;
+let generation = 0, queued = false, dirty = false, source = null;
+
+function refresh(discover = false) {
   if (busy) return;
   busy = true;
   try {
-    const mode = pref("mode") || "Liquid Glass";
-    if (!enabled || !["Transparent", "Liquid Glass"].includes(mode)) {
+    if (!enabled || mode === "Original") {
       sweep(true);
+      windows = [];
       report("Original");
       return;
     }
-    const tint = Math.max(0, Math.min(80, Number(pref("tint")) || 0));
-    const diagnostic = !!pref("diagnostics");
-    const windows = views(WINDOW);
-    const tree = [];
-    let hosts = 0;
+    if (discover || !windows.length) windows = views(WINDOW);
+    const tree = [], hosts = [];
+    let waveViews = 0;
     for (const rec of records) rec.live = false;
     for (const win of windows) {
-      const result = inspect(win, diagnostic);
+      const result = inspect(win, diagnostic, fixWave);
       tree.push(...result.lines);
-      hosts += result.hosts.length;
-      if (mode === "Liquid Glass") {
-        if (!result.hosts.length) continue;
-        for (const host of result.hosts) addGlass(host, tint);
-      }
+      hosts.push(...result.hosts);
+      waveViews += result.waves.length;
+      // The system can put the center plate in another aperture window.
+      // Remove it in all modes, before creating any backdrop-sampling material.
       for (const v of result.fills) clearFill(v);
       for (const v of result.decorations) hideDecoration(v);
+      for (const v of result.waves) {
+        try { clearWave(v); }
+        catch (_) { if (diagnostic) log("[T-Glass] Waveform backing unavailable"); }
+      }
     }
+    for (const { view, box } of hosts) addGlass(view, box, mode, tint);
     sweep(false);
     const glass = records.find(r => r.kind === "glass");
-    const count = records.filter(r => r.kind !== "glass").length;
+    const count = records.filter(r => r.kind === "hidden" || r.kind === "fill").length;
     report((glass ? glass.type : mode) + " | windows=" + windows.length +
-      " hosts=" + hosts + " backgrounds=" + count + (count ? "" : " | no background matched"));
+      " hosts=" + hosts.length + " backgrounds=" + count + " waveViews=" + waveViews +
+      (count ? "" : " | no background matched"));
     const layout = tree.join(" / ");
     if (diagnostic && layout !== lastTree) {
       for (let i = 0; i < tree.length; i += 6) log("[T-Glass] " + tree.slice(i, i + 6).join(" / "));
@@ -256,11 +362,99 @@ function refresh() {
     lastTree = layout;
   } catch (error) {
     sweep(true);
+    windows = [];
     report("Reverted: " + String(error).slice(0, 160));
   } finally { busy = false; }
 }
 
-onPrefs(refresh);
-onSwitch(on => { enabled = !!on; refresh(); });
-refresh();
-every(5, refresh);
+function configure() {
+  const next = pref("mode");
+  const wave = pref("wave") !== false;
+  const debug = !!pref("diagnostics");
+  const value = Number(pref("tint") ?? 25);
+  tint = Number.isFinite(value) ? Math.max(0, Math.min(80, value)) : 25;
+  // A slider drag must not walk the view tree or rebuild the effect.
+  if (enabled && next === mode && wave === fixWave && debug === diagnostic &&
+      records.some(r => r.kind === "glass")) {
+    try {
+      for (const r of records) if (r.kind === "glass") applyTint(r, tint);
+      return;
+    } catch (_) { /* rebuild if an old view disappeared */ }
+  }
+  generation++;
+  queued = dirty = false;
+  source = null;
+  mode = ["Liquid Glass", "Glass Lite", "Transparent"].includes(next) ? next : "Original";
+  fixWave = wave;
+  diagnostic = debug;
+  refresh();
+}
+
+// Never walk views during a system layout callback. Coalesce bursts, then
+// check again after the animation. Autoresizing follows the intermediate frames.
+function layoutChanged(view) {
+  if (busy || !enabled || mode === "Original") return;
+  source = view;
+  if (queued) { dirty = true; return; }
+  queued = true;
+  const ticket = generation;
+  function update() {
+    const changed = source;
+    source = null;
+    dirty = false;
+    let discover = false;
+    try {
+      const win = changed && changed.window();
+      discover = !!win && !windows.some(w => same(w, win)) && nameOf(win) === WINDOW;
+    } catch (_) {}
+    refresh(discover);
+  }
+  function settle() {
+    if (ticket !== generation) return;
+    if (dirty) {
+      update();
+      after(0.25, settle);
+    } else {
+      queued = false;
+      refresh();
+    }
+  }
+  after(0.02, () => {
+    if (ticket !== generation) return;
+    update();
+    after(0.25, settle);
+  });
+}
+
+function watch(name, selector) {
+  try {
+    return !!cls(name) && hook(name, selector, (view, orig) => {
+      const result = orig();
+      layoutChanged(view);
+      return result;
+    });
+  } catch (_) { return false; }
+}
+
+onPrefs(configure);
+onSwitch(on => { enabled = !!on; configure(); });
+configure();
+const followsLayout = watch(CONTAINER, "layoutSubviews");
+watch("_SBGainMapView", "didMoveToWindow");
+// iOS can unhide an existing plate without resizing the island. Suppress
+// only that transition for plates already identified in an aperture window.
+try {
+  if (cls("_SBGainMapView")) hook("_SBGainMapView", "setHidden:", (view, orig, hide) => {
+    if (!hide && !busy && enabled && mode !== "Original" && findRecord(view, "hidden")) {
+      const win = view.window();
+      if (windows.some(w => same(w, win))) return orig(true);
+    }
+    return orig();
+  });
+} catch (_) {}
+// Full SpringBoard discovery is expensive. Use it only as a recovery path.
+let fallbackTicks = 0;
+every(followsLayout ? 20 : 2, () => {
+  if (!enabled || mode === "Original" || queued) return;
+  refresh(followsLayout || ++fallbackTicks % 10 === 0);
+});

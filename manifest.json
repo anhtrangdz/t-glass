@@ -1,31 +1,37 @@
 {
   "id": "io.github.anhtrangdz.tglass",
   "name": "T-Glass",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Thử nghiệm nền kính hoặc trong suốt cho Dynamic Island đã bật. Dành cho SE 3. Cảm hứng từ mineland của Huy Nguyễn (34306).",
+  "description": "Nền Dynamic Island cho SE 3. Chỉnh độ tối ở cả ba kiểu nền, xử lý nền sóng nhạc và cập nhật khi Island đổi kích thước. Cảm hứng từ mineland của Huy Nguyễn (34306).",
   "prefs": [
     {
       "kind": "choice",
       "key": "mode",
       "title": "Nền Dynamic Island",
-      "options": ["Liquid Glass", "Transparent", "Original"],
-      "default": "Liquid Glass"
+      "options": ["Transparent", "Glass Lite", "Liquid Glass", "Original"],
+      "default": "Transparent"
     },
     {
       "kind": "slider",
       "key": "tint",
-      "title": "Độ tối của kính (%)",
+      "title": "Độ tối nền (%)",
       "min": 0,
       "max": 80,
       "step": 5,
-      "default": 15
+      "default": 25
     },
     {
       "kind": "note",
-      "title": "Transparent bỏ cả lớp kính. Chọn Original để hoàn tác. Khi thử, mở nhạc và chờ khoảng 5 giây."
+      "title": "Transparent ở 0% sẽ trong suốt hoàn toàn. Glass Lite có viền sáng, không làm mờ. Original trả về giao diện gốc."
+    },
+    {
+      "kind": "switch",
+      "key": "wave",
+      "title": "Bỏ nền đen quanh sóng nhạc",
+      "default": true
     },
     {
       "kind": "switch",
