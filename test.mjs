@@ -44,15 +44,8 @@ class View {
   mask() { return null; }
   removeFromSuperlayer() { this.owner.layers = this.owner.layers.filter(v => v !== this); this.owner = null; }
   addAnimation_forKey_(v, key) { this.animations[key] = v; }
-  removeAllAnimations() { this.animations = {}; }
-  setPath_(v) { this.path = v; }
-  setFillColor_(v) { this.paint = v; }
-  setStrokeColor_(v) { this.ink = v; }
-  setLineCap_(v) { this.cap = v; }
-  setLineWidth_(v) { this.width = v; }
-  setStrokeStart_(v) { this.start = v; }
-  setStrokeEnd_(v) { this.end = v; }
-  setOpacity_(v) { this.opacity = v; }
+  animationForKey_(key) { return this.animations[key]; }
+  removeAnimationForKey_(key) { delete this.animations[key]; }
   respondsToSelector_(s) { return typeof this[s.replaceAll(':', '_')] === 'function'; }
   convertRect_toView_() { return this.position || this.box; }
   isEqual_(v) { return v === this; }
@@ -104,15 +97,16 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
     NSProcessInfo: opts.power,
     SBSystemApertureContainerView: {},
     SBSystemApertureController: {},
-    CAShapeLayer: { layer: () => new View('CAShapeLayer') },
-    CALayer: { layer: () => new View('CALayer') },
-    UIBezierPath: { bezierPathWithRoundedRect_cornerRadius_: (box, radius) => ({
-      box, radius, CGPath() { return this; }, appendPath_() { this.double = true; }
+    CALayer: { layer: () => ({
+      setBorderColor_(c) { this.c = c; },
+      valueForKey_(key) {
+        assert.equal(key, 'borderColor');
+        return opts.unboxed ? 123 : { class: () => 'CGColor', rgba: this.c };
+      }
     }) },
-    CABasicAnimation: { animationWithKeyPath_: key => ({
-      key, setFromValue_(v) { this.from = v; }, setToValue_(v) { this.to = v; },
-      setDuration_(v) { this.duration = v; }, setRepeatCount_(v) { this.repeat = v; },
-      setAutoreverses_(v) { this.reverse = v; }
+    CAKeyframeAnimation: opts.noAnimation ? null : { animationWithKeyPath_: key => ({
+      key, setValues_(values) { this.values = Array.from(values); },
+      setDuration_(v) { this.duration = v; }, setRepeatCount_(v) { this.repeat = v; }
     }) },
     _SBGainMapView: {},
     UIView: { alloc: () => ({ initWithFrame_: () => new View('UIView') }) },
@@ -123,7 +117,6 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
       colorWithWhite_alpha_: (w, a) => ({ w, a, CGColor: () => [w, a] })
     },
     UIGlassEffect: opts.noGlass ? null : { effectWithStyle_: n => 'glass-' + n },
-    UIBlurEffect: opts.noBlur ? null : { effectWithStyle_: n => 'blur-' + n },
     UIVisualEffectView: { alloc: () => ({
       initWithEffect_(effect) {
         const view = new View('UIVisualEffectView', [new View('UIView')]);
@@ -133,6 +126,7 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
     }) }
   };
   runInNewContext(pkg.script, {
+    Date: { now: () => session.time || 0 },
     device: { width: 375, height: 667 },
     cls: n => classes[n], pref: key => prefs[key],
     views: n => {
@@ -221,7 +215,8 @@ test('missing glass falls back to a single noninteractive tinted surface', () =>
   const f = fixture('Liquid Glass', { noGlass: true });
   const surface = f.host.children[0];
   assert.equal(surface.type, 'UIView');
-  assert.equal(surface.width, 0.5);
+  assert.equal(surface.width, 1);
+  assert.equal(surface.stroke[3], 0.85);
   assert.equal(surface.interactive, false);
   assert.equal(f.gain.hidden, true);
   assert.match(f.logs.at(-1), /Glass Lite/);
@@ -530,9 +525,9 @@ test('mode change during animation cancels both pending and trailing passes', ()
 });
 
 function select(f, style, extra = {}) {
-  Object.assign(f.prefs, { edge: style }, extra);
+  Object.assign(f.prefs, { rim: style }, extra);
   f.change();
-  return f.host.children[0].layers[0];
+  return f.host.children[0];
 }
 
 test('nested native wave, opaque black content and dim layer restore without altering any bars', () => {
@@ -584,168 +579,236 @@ test('do not hide masked layers or a sublayer that is much smaller than the wave
   assert.equal(dim.hidden, false);
 });
 
-test('one native edge group, bounded stroke positions, no overlays or timers left after Off', () => {
-  const f = fixture('Transparent');
-  assert.equal(f.timers.size, 1);
-  for (const style of ['Comet', 'Edge Light', 'Breathing', 'Rainbow Flow', 'Aurora']) {
-    const root = select(f, style);
-    assert.ok(root, f.logs.join(' '));
-    assert.ok(root.layers.length <= 6);
-    assert.equal(f.host.children[0].layers.length, 1);
-    for (const part of root.layers) {
-      const anim = part.animations[style === 'Breathing' ? 'tg.opacity' : 'tg.strokeEnd'];
-      assert.ok(anim.repeat > 100);
-      assert.ok(anim.from >= 0 && anim.to <= 1);
-      assert.equal(anim.duration, style === 'Breathing' ? 2 : 4);
-      if (style !== 'Breathing') assert.equal(part.path.double, true);
-    }
-    const scans = f.win.scans;
-    f.timers.get(4)();
-    assert.equal(f.win.scans, scans);
-    assert.equal(f.host.children[0].layers[0], root);
-  }
-  select(f, 'Off');
-  assert.equal(f.host.children[0].layers.length, 0);
+const motionStyles = ['Nhịp thở', 'Nhịp đôi', 'RGB', 'Cực quang', 'Gợn sóng'];
+const animation = surface => surface.animations['tglass.rim'];
+
+test('five effects plus static and disabled have their own key for 0.3 upgrades', () => {
+  assert.deepEqual(pkg.prefs.find(p => p.key === 'rim').options, ['Tắt', 'Tĩnh', ...motionStyles]);
+  assert.equal(defaults.rim, 'Tĩnh');
+  assert.equal(defaults.mode, 'Glass Lite');
+  assert.equal(pkg.prefs.some(p => p.key === 'edge'), false);
+  const f = fixture('Glass Lite');
+  const surface = select(f, undefined, { edge: 'Off', power: 'Eco', accent: 'Violet' });
+  assert.equal(surface.width, defaults.line);
+  assert.equal(surface.stroke[0], 183 / 255);
   assert.equal(f.timers.size, 1);
 });
 
-test('Eco is static, and the edge is detached during resizing and rebuilt once', () => {
-  const f = fixture();
-  const root = select(f, 'Comet', { power: 'Eco' });
-  assert.equal(root.layers.length, 1);
-  assert.deepEqual(root.layers[0].animations, {});
-  const layout = f.hooks.get('SBSystemApertureContainerView:layoutSubviews');
-  f.host.box = [0, 0, 355, 170];
-  layout(f.host, () => {});
-  f.queue.shift().fn();
-  assert.equal(f.host.children[0].layers.length, 0);
-  const before = f.win.scans;
-  for (let i = 0; i < 3; ++i) {
+test('color, width and opacity directly style the same flat border on all backgrounds', () => {
+  for (const mode of ['Transparent', 'Glass Lite', 'Liquid Glass']) {
+    const f = fixture(mode);
+    const surface = f.host.children[0], before = f.win.scans;
+    select(f, 'Tĩnh', { accent: 'Red', strength: 60, line: 2 });
+    assert.deepEqual(surface.stroke, [1, 66/255, 65/255, 0.6]);
+    assert.equal(surface.width, 2);
+    const colors = new Set();
+    for (const accent of pkg.prefs.find(p => p.key === 'accent').options) {
+      select(f, 'Tĩnh', { accent });
+      colors.add(String(surface.stroke));
+    }
+    assert.equal(colors.size, 9); // Music Tint without a player uses Ice
+    for (let i = 0; i < 100; ++i) {
+      select(f, 'Tĩnh', { line: ((i % 6) + 1) / 2, strength: 10 + 5 * (i % 19) });
+      assert.equal(surface.width, f.prefs.line);
+      assert.equal(surface.stroke[3], f.prefs.strength / 100);
+    }
+    assert.equal(f.win.scans, before);
+    assert.equal(f.searches, 1);
+    assert.equal(surface.layers.length, 0);
+    assert.equal(surface, f.host.children[0]);
+    select(f, 'Tắt');
+    assert.equal(surface.width, 0);
+    assert.equal(surface.interactive, false);
+  }
+});
+
+test('all five animations target the existing surface, never its content or a second border', () => {
+  const f = fixture('Glass Lite');
+  const surface = f.host.children[0];
+  surface.animations.system = {};
+  for (const style of motionStyles) {
+    select(f, style, { seconds: 6, line: 1.5, accent: 'Rose' });
+    assert.equal(surface, f.host.children[0]);
+    assert.deepEqual(Object.keys(surface.animations), ['system', 'tglass.rim']);
+    assert.equal(surface.layers.length, 0);
+    assert.equal(surface.width, 1.5);
+    const anim = animation(surface);
+    const ripple = style === 'Gợn sóng';
+    assert.equal(anim.duration, ripple ? 0.6 : 6);
+    assert.equal(!!anim.repeat, !ripple);
+    if (style === 'Nhịp đôi' || ripple) {
+      assert.equal(anim.key, 'borderWidth');
+      assert.ok(anim.values.every(v => v > 0));
+      assert.equal(anim.values.at(-1), 1.5);
+      assert.ok(Math.max(...anim.values) > 1.5);
+    } else {
+      assert.equal(anim.key, 'borderColor');
+      assert.deepEqual(anim.values[0].rgba, surface.stroke);
+      assert.deepEqual(anim.values.at(-1).rgba, surface.stroke);
+      assert.ok(new Set(anim.values.map(v => String(v.rgba))).size >= 3);
+    }
+    f.timers.get(4)();
+    assert.equal(animation(surface), anim);
+    assert.equal(f.searches, 1);
+    assert.equal(f.queue.length, 0);
+  }
+  select(f, 'Tĩnh');
+  assert.deepEqual(Object.keys(surface.animations), ['system']);
+  assert.equal(f.timers.size, 1);
+  assert.equal(f.content.layers.length, 0);
+});
+
+test('animation compatibility path changes real border values without rescanning', () => {
+  for (const style of motionStyles) {
+    const f = fixture('Glass Lite', { noAnimation: true });
+    const v = select(f, style);
+    const start = JSON.stringify([v.stroke, v.width]);
+    const scans = f.win.scans;
+    assert.equal(f.queue.length, 1);
+    const seen = new Set([start]);
+    for (let i = 0; i < 12 && f.queue.length; ++i) {
+      f.time = (i+1) * 125;
+      const pending = f.queue.shift();
+      assert.equal(pending.delay, 0.125);
+      pending.fn();
+      seen.add(JSON.stringify([v.stroke, v.width]));
+    }
+    assert.ok(seen.size > 2, style);
+    assert.equal(f.win.scans, scans);
+    assert.equal(f.searches, 1);
+    select(f, 'Tắt');
+    while (f.queue.length) f.queue.shift().fn();
+    assert.equal(v.width, 0);
+    assert.equal(f.timers.size, 1);
+  }
+});
+
+test('raw color references and missing native animations both activate fallback', () => {
+  const f = fixture('Transparent', { unboxed: true });
+  const surface = select(f, 'RGB');
+  assert.equal(animation(surface), undefined);
+  assert.equal(f.queue.length, 1);
+  f.toggle(false);
+  f.queue.length = 0; // jinsb cancels timers on switch-off
+  f.toggle(true);
+  assert.equal(f.queue.length, 1);
+  const other = fixture('Transparent');
+  const v = select(other, 'Nhịp đôi');
+  v.removeAnimationForKey_('tglass.rim');
+  other.timers.get(4)();
+  assert.equal(other.queue.length, 1);
+});
+
+test('continuous resize preserves the border and rebuilds only the one-shot ripple', () => {
+  for (const style of ['Nhịp thở', 'Gợn sóng']) {
+    const f = fixture('Glass Lite');
+    const v = select(f, style);
+    const before = f.win.scans, first = animation(v);
+    const layout = f.hooks.get('SBSystemApertureContainerView:layoutSubviews');
+    f.host.box = [0, 0, 340, 122];
     layout(f.host, () => {});
     f.queue.shift().fn();
-    assert.equal(f.win.scans, before);
-  }
-  f.queue.shift().fn();
-  assert.equal(f.win.scans, before + 1);
-  assert.equal(f.host.children[0].layers.length, 1);
-  assert.deepEqual(f.host.children[0].layers[0].frame, [0, 0, 355, 170]);
-  f.toggle(false);
-  assert.equal(f.timers.size, 1);
-});
-
-test('expand ripple triggers only on a transition, not a periodic refresh', () => {
-  const f = fixture();
-  const root = select(f, 'Expand Ripple');
-  assert.equal(root.layers[0].opacity, 0);
-  assert.deepEqual(root.layers[0].animations, {});
-  f.host.box = [0, 0, 310, 120];
-  f.tick();
-  const ripple = f.host.children[0].layers[0];
-  assert.equal(ripple.layers[0].animations['tg.opacity'].duration, 0.48);
-  f.tick();
-  assert.equal(f.host.children[0].layers[0], ripple);
-});
-
-test('live meters show nothing when data is unavailable', () => {
-  const f = fixture();
-  for (const style of ['Music Glow', 'Music Progress', 'Charging Flow', 'Battery Ring']) {
-    assert.equal(select(f, style), undefined);
-    assert.equal(f.gain.hidden, true);
+    for (let i = 0; i < 3; ++i) {
+      layout(f.host, () => {});
+      f.queue.shift().fn();
+      assert.equal(f.win.scans, before);
+      assert.equal(v.width, 1);
+      assert.equal(animation(v), first);
+    }
+    f.queue.shift().fn();
+    assert.equal(f.win.scans, before + 1);
+    assert.equal(animation(v) === first, style !== 'Gợn sóng');
+    const second = animation(v);
+    f.tick();
+    assert.equal(animation(v), second);
+    f.toggle(false);
+    assert.equal(animation(v), undefined);
+    assert.equal(f.host.children.length, 1);
+    assert.equal(f.timers.size, 1);
   }
 });
 
-test('music progress follows play, pause and seek from existing time controls', () => {
-  const f = fixture();
-  const view = new View('MRUNowPlayingTimeControlsView');
-  const clock = new View('MRUTimeControls');
-  clock.rate = () => 1;
-  clock.elapsedTime = () => 50;
-  clock.duration = () => 200;
-  view.timeControls = () => clock;
-  f.content.insertSubview_atIndex_(view, 0);
-  const root = select(f, 'Music Progress');
-  const progress = root.layers[1].animations['tg.strokeEnd'];
-  assert.equal(progress.from, 0.25);
-  assert.equal(progress.duration, 150);
-  clock.rate = () => 0;
-  clock.elapsedTime = () => 110;
-  f.timers.get(4)();
-  const paused = f.host.children[0].layers[0].layers[1];
-  assert.equal(paused.end, 0.55);
-  assert.deepEqual(paused.animations, {});
-  clock.duration = () => NaN;
-  f.timers.get(4)();
-  assert.equal(f.host.children[0].layers.length, 0);
-});
-
-test('Music Tint and Glow use the existing renderer, never replace it', () => {
+test('Music Tint follows supplied color, falls back to Ice and leaves waveform intact', () => {
   const f = fixture();
   const wave = new View('MRUWaveformView');
-  const data = new View('MRUWaveformData');
-  data.amplitudes = () => [0.1, 0.6, 0.4];
-  wave.waveformData = () => data;
-  const tint = { CGColor: () => 'from-media', isEqual_: other => other === tint };
+  const tint = { isEqual_: other => other === tint,
+    colorWithAlphaComponent_: a => ({ CGColor: () => ['music', a] }) };
   wave.fillColor = () => tint;
   f.content.insertSubview_atIndex_(wave, 0);
-  const fx = select(f, 'Music Glow', { accent: 'Music Tint', wave: false });
-  assert.equal(fx.layers[0].ink, 'from-media');
-  assert.equal(fx.layers[0].opacity, 0.2 + 0.8 * 0.6);
-  data.amplitudes = () => [1];
-  assert.equal(f.queue[0].delay, 0.4);
-  f.queue.shift().fn();
-  assert.equal(fx.layers[0].opacity, 1);
-  data.amplitudes = () => [];
-  f.queue.shift().fn();
-  assert.equal(f.queue.length, 0);
-  assert.equal(f.host.children[0].layers.length, 0);
-  assert.equal(f.content.children[0], wave);
-  assert.equal(wave.opaque, true);
-});
-
-test('battery and charging reflect the actual status and stop on disconnect', () => {
-  const status = new View('STUIStatusBar'), data = new View('Data'), battery = new View('Battery');
-  status.currentData = () => data;
-  data.mainBatteryEntry = () => battery;
-  battery.capacity = () => 59;
-  battery.state = () => 1;
-  const f = fixture('Transparent', { status });
-  assert.equal(select(f, 'Battery Ring').layers[1].end, 0.59);
-  assert.equal(select(f, 'Charging Flow').layers.length, 2);
-  battery.state = () => 0;
+  const v = select(f, 'Tĩnh', { accent: 'Music Tint', wave: false });
+  assert.deepEqual(v.stroke, ['music', 0.85]);
+  wave.fillColor = () => null;
   f.timers.get(4)();
-  assert.equal(f.host.children[0].layers.length, 0);
+  assert.equal(v.stroke[0], 105/255);
+  assert.equal(wave.opaque, true);
+  assert.equal(f.content.children[0], wave);
 });
 
 test('minimal mode hides only our own decoration when the system confirms empty', () => {
   const f = fixture();
-  select(f, 'Comet', { minimal: true });
+  select(f, 'Nhịp đôi', { minimal: true });
   const change = f.hooks.get('SBSystemApertureController:systemApertureViewController:containsAnyContent:');
   for (const active of [false, true]) {
     change(null, () => {}, null, active);
     while (f.queue.length) f.queue.shift().fn();
     assert.equal(f.host.children[0].hidden, !active);
+    assert.equal(!!animation(f.host.children[0]), active);
     assert.equal(f.host.hidden, false);
     assert.equal(f.content.hidden, false);
   }
 });
 
-test('low power and screen-off stop motion, wake resumes without additional scans', () => {
+test('low power and screen-off stop motion but retain border color', () => {
   const power = new View('NSProcessInfo'), backlight = new View('SBBacklightController');
   power.processInfo = () => power;
   power.isLowPowerModeEnabled = () => true;
   backlight.sharedInstance = () => backlight;
   backlight.screenIsOn = () => true;
   const f = fixture('Transparent', { power, backlight });
-  const eco = select(f, 'Comet');
+  const surface = select(f, 'Nhịp thở', { accent: 'Red' });
   const scans = f.win.scans;
-  assert.equal(eco.layers.length, 1);
-  assert.deepEqual(eco.layers[0].animations, {});
+  assert.equal(surface.stroke[0], 1);
+  assert.deepEqual(surface.animations, {});
   backlight.screenIsOn = () => false;
-  f.timers.get(4)();
-  assert.equal(f.host.children[0].layers.length, 0);
   power.isLowPowerModeEnabled = () => false;
+  f.timers.get(4)();
+  assert.equal(animation(surface), undefined);
   backlight.screenIsOn = () => true;
   f.timers.get(4)();
-  assert.equal(f.host.children[0].layers[0].layers.length, 4);
+  assert.equal(animation(surface).key, 'borderColor');
   assert.equal(f.win.scans, scans);
+});
+
+test('100 animated slider events apply immediately but queue only one animation rebuild', () => {
+  const f = fixture('Glass Lite');
+  const surface = select(f, 'RGB');
+  const before = f.win.scans;
+  for (let i = 0; i < 100; i++) {
+    const strength = 10 + 5 * (i % 19);
+    select(f, 'RGB', { strength });
+    assert.equal(surface.stroke[3], strength / 100);
+    assert.equal(animation(surface), undefined);
+    assert.equal(f.queue.length, 1);
+  }
+  f.queue.shift().fn();
+  f.queue.shift().fn();
+  assert.equal(animation(surface).key, 'borderColor');
+  assert.equal(f.queue.length, 0);
+  assert.equal(f.win.scans, before);
+  assert.equal(f.searches, 1);
+});
+
+test('changing style or disabling during a drag cannot restore a previous animation', () => {
+  const f = fixture();
+  const surface = select(f, 'Nhịp đôi');
+  select(f, 'Nhịp đôi', { line: 2 });
+  select(f, 'Tĩnh');
+  f.queue.shift().fn();
+  assert.equal(animation(surface), undefined);
+  select(f, 'RGB');
+  select(f, 'RGB', { seconds: 6 });
+  f.toggle(false);
+  f.queue.shift().fn();
+  assert.equal(animation(surface), undefined);
+  assert.equal(f.host.children.length, 1);
 });

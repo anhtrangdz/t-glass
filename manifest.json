@@ -1,92 +1,58 @@
 {
   "id": "io.github.anhtrangdz.tglass",
   "name": "T-Glass",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Nền và viền Dynamic Island cho SE 3. Giữ sóng nhạc gốc, gom cập nhật khi thu phóng. Cảm hứng từ mineland của Huy Nguyễn (34306).",
+  "description": "Viền trực tiếp trên nền Dynamic Island. Chọn màu, độ đậm, độ dày và 5 hiệu ứng. Dành cho SE 3 đã bật Island. Cảm hứng từ mineland của Huy Nguyễn (34306).",
   "prefs": [
     {
-      "kind": "choice",
-      "key": "mode",
-      "title": "Nền Dynamic Island",
-      "options": ["Transparent", "Glass Lite", "Liquid Glass", "Original"],
-      "default": "Transparent"
+      "kind": "choice", "key": "mode", "title": "Nền Island",
+      "options": ["Glass Lite", "Transparent", "Liquid Glass", "Original"],
+      "default": "Glass Lite"
     },
     {
-      "kind": "slider",
-      "key": "tint",
-      "title": "Độ tối nền (%)",
-      "min": 0,
-      "max": 80,
-      "step": 5,
-      "default": 25
+      "kind": "slider", "key": "tint", "title": "Độ tối nền (%)",
+      "min": 0, "max": 80, "step": 5, "default": 25
     },
     {
-      "kind": "note",
-      "title": "Transparent ở 0% sẽ trong suốt hoàn toàn. Glass Lite có viền sáng, không làm mờ. Original trả về giao diện gốc."
+      "kind": "choice", "key": "rim", "title": "Kiểu viền",
+      "options": ["Tắt", "Tĩnh", "Nhịp thở", "Nhịp đôi", "RGB", "Cực quang", "Gợn sóng"],
+      "default": "Tĩnh"
     },
     {
-      "kind": "switch",
-      "key": "wave",
-      "title": "Bỏ nền đen quanh sóng nhạc",
-      "default": true
-    },
-    {
-      "kind": "switch",
-      "key": "deepWave",
-      "title": "Xử lý cả lớp phủ tối của sóng",
-      "default": true
-    },
-    {
-      "kind": "choice",
-      "key": "edge",
-      "title": "Hiệu ứng viền",
-      "options": ["Off", "Comet", "Edge Light", "Breathing", "Rainbow Flow", "Aurora", "Expand Ripple", "Music Glow", "Music Progress", "Battery Ring", "Charging Flow"],
-      "default": "Off"
-    },
-    {
-      "kind": "choice",
-      "key": "power",
-      "title": "Chuyển động",
-      "options": ["Eco", "Balanced"],
-      "default": "Balanced"
-    },
-    {
-      "kind": "choice",
-      "key": "accent",
-      "title": "Màu viền",
-      "options": ["Music Tint", "Ice", "White", "Violet", "Mint", "Peach"],
+      "kind": "choice", "key": "accent", "title": "Màu viền",
+      "options": ["Ice", "White", "Mint", "Blue", "Violet", "Rose", "Red", "Peach", "Gold", "Music Tint"],
       "default": "Ice"
     },
     {
-      "kind": "slider",
-      "key": "seconds",
-      "title": "Thời gian một vòng (giây)",
+      "kind": "slider", "key": "line", "title": "Độ dày viền (pt)",
+      "min": 0.5, "max": 3, "step": 0.5, "default": 1
+    },
+    {
+      "kind": "slider", "key": "strength", "title": "Độ đậm viền (%)",
+      "min": 10, "max": 100, "step": 5, "default": 85
+    },
+    {
+      "kind": "slider", "key": "seconds", "title": "Chu kỳ hiệu ứng (giây)",
       "min": 2, "max": 10, "step": 1, "default": 4
     },
     {
-      "kind": "slider",
-      "key": "line",
-      "title": "Độ dày viền (pt)",
-      "min": 0.5, "max": 2, "step": 0.5, "default": 1
+      "kind": "switch", "key": "minimal", "title": "Ẩn khi Island trống", "default": false
     },
     {
-      "kind": "switch",
-      "key": "minimal",
-      "title": "Ẩn nền và viền khi Island trống",
-      "default": false
+      "kind": "switch", "key": "wave", "title": "Bỏ nền sóng nhạc", "default": true
+    },
+    {
+      "kind": "switch", "key": "deepWave", "title": "Bỏ lớp phủ tối của sóng", "default": true
+    },
+    {
+      "kind": "switch", "key": "diagnostics", "title": "Ghi log chẩn đoán", "default": false
     },
     {
       "kind": "note",
-      "title": "Eco giữ viền tĩnh. Music Tint dùng màu iOS cung cấp. Hiệu ứng nhạc và pin cần dữ liệu tương ứng. Chọn Off để chỉ dùng nền."
-    },
-    {
-      "kind": "switch",
-      "key": "diagnostics",
-      "title": "Ghi bố cục vào log jinsb",
-      "default": false
+      "title": "Tĩnh tiết kiệm pin. Gợn sóng chạy khi mở hoặc thu Island. Music Tint dùng màu trình phát nếu có. Chọn Original để hoàn tác."
     }
   ]
 }

@@ -1,266 +1,259 @@
-// T-Glass perimeter effects. All motion is performed by Core Animation.
-// There is no JS drawing loop. Only the selected live meter samples UI state.
-let edge = { style: "Off", minimal: false };
-let activity = null, statusBar = null, cancelMeter = null, glowTicket = -1;
-let lightController, processInfo;
+// Only the existing T-Glass surface owns a border. No paths or extra render layers.
+const ANIMATION = "tglass.rim";
+const styles = ["Tắt", "Tĩnh", "Nhịp thở", "Nhịp đôi", "RGB", "Cực quang", "Gợn sóng"];
 const palette = {
-  Ice: [118, 220, 255], White: [255, 255, 255], Violet: [185, 151, 255],
-  Mint: [92, 246, 183], Peach: [255, 165, 133], Rose: [255, 109, 180],
-  Gold: [255, 212, 100], Blue: [92, 135, 255]
+  Ice: [105, 226, 255], White: [255, 255, 255], Mint: [60, 247, 175],
+  Blue: [56, 125, 255], Violet: [183, 122, 255], Rose: [255, 93, 174],
+  Red: [255, 66, 65], Peach: [255, 150, 108], Gold: [255, 212, 72]
 };
-function rgb(name) {
-  const [r, g, b] = palette[name] || palette.Ice;
-  return Color.colorWithRed_green_blue_alpha_(r / 255, g / 255, b / 255, 1);
-}
+let edge = {}, activity = null, cancelStatus = null;
+let processInfo, lightController, sampleLayer;
+let fallbackTicket = -1;
+let drag = null;
 
-// Optional getters vary by system release. Do not probe missing keys via KVC.
 function readUI(obj, key) {
   try { if (obj && obj.respondsToSelector_(key)) return obj.call(key); } catch (_) {}
   return null;
 }
 
 function options() {
+  const style = pref("rim"), color = pref("accent");
+  function number(key, lo, hi, fallback) {
+    const n = Number(pref(key) ?? fallback);
+    return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
+  }
   return {
-    style: pref("edge") || "Off", eco: pref("power") === "Eco",
-    color: pref("accent") || "Ice", minimal: !!pref("minimal"),
-    width: Math.max(0.5, Math.min(2, Number(pref("line")) || 1)),
-    seconds: Math.max(2, Math.min(10, Number(pref("seconds")) || 4))
+    style: styles.includes(style) ? style : "Tĩnh",
+    color: color === "Music Tint" || Object.prototype.hasOwnProperty.call(palette, color) ? color : "Ice",
+    width: number("line", 0.5, 3, 1),
+    alpha: number("strength", 10, 100, 85) / 100,
+    seconds: number("seconds", 2, 10, 4), minimal: !!pref("minimal")
   };
 }
 
-function timeSource(media) {
-  const direct = readUI(media.time, "timeControls");
-  if (direct) return direct;
-  let item = media.wave;
-  for (let i = 0; item && i < 5; i++) {
-    item = readUI(item, "nextResponder");
-    if (!item || !/WaveformViewController|NowPlayingViewController/.test(nameOf(item))) continue;
-    const ctrl = readUI(item, "controller");
-    const player = readUI(ctrl, "nowPlayingController") || ctrl;
-    const clock = readUI(readUI(player, "metadataController"), "timeControls");
-    if (clock) return clock;
-  }
+function rgb(name, alpha) {
+  const [r, g, b] = palette[name] || palette.Ice;
+  return Color.colorWithRed_green_blue_alpha_(r / 255, g / 255, b / 255, alpha);
+}
+
+function musicTint(media) {
+  if (edge.color !== "Music Tint" || edge.style === "Tắt") return null;
+  try {
+    const catalog = readUI(media.art, "catalog") || readUI(readUI(media.art, "artwork"), "catalog");
+    const color = readUI(media.wave, "fillColor") || readUI(readUI(catalog, "imageAttachments"), "textColor");
+    if (color && !solidBlack(color) && !same(color, clear)) return color;
+  } catch (_) {}
   return null;
 }
 
-function meterValue(media) {
-  if (edge.style === "Music Progress") {
-    const clock = timeSource(media);
-    const duration = readUI(clock, "duration");
-    let elapsed = readUI(clock, "elapsedTime");
-    if (clock && clock.respondsToSelector_("elapsedTimeForDate:")) {
-      const now = readUI(cls("NSDate"), "date");
-      if (now) elapsed = clock.elapsedTimeForDate_(now);
-    }
-    if (!Number.isFinite(duration) || !Number.isFinite(elapsed) || duration <= 0 ||
-        elapsed < 0 || elapsed > duration || duration > 86400) return null;
-    const rate = readUI(clock, "rate");
-    return { value: elapsed / duration, rate: rate > 0 && rate <= 8 ? rate / duration : 0 };
+function borderColor(music, strength) {
+  const alpha = edge.alpha * strength;
+  if (music) {
+    try { return music.colorWithAlphaComponent_(alpha); } catch (_) {}
   }
-  if (edge.style === "Music Glow") {
-    const values = readUI(readUI(media.wave, "waveformData"), "amplitudes");
-    if (!Array.isArray(values) || !values.length) return null;
-    const valid = values.slice(0, 32).filter(Number.isFinite);
-    if (!valid.length) return null;
-    return { value: Math.min(1, Math.max(0, ...valid)) };
-  }
-  if (edge.style === "Battery Ring" || edge.style === "Charging Flow") {
-    // Reuse the status bar's reading. Never enable device-wide battery monitoring.
-    if (!statusBar) statusBar = views("STUIStatusBar")[0];
-    const data = readUI(statusBar, "currentData") || readUI(statusBar, "currentAggregatedData");
-    const battery = readUI(data, "mainBatteryEntry");
-    const level = readUI(battery, "capacity"), state = readUI(battery, "state");
-    if (!Number.isFinite(level) || level < 0 || level > 100) { statusBar = null; return null; }
-    if (edge.style === "Charging Flow" && state !== 1) return null;
-    return { value: level / 100 };
-  }
-  return {};
-}
-
-function mediaTint(media) {
-  if (edge.color !== "Music Tint" || ["Rainbow Flow", "Aurora", "Charging Flow"].includes(edge.style)) return null;
-  const catalog = readUI(media.art, "catalog") || readUI(readUI(media.art, "artwork"), "catalog");
-  const tint = readUI(media.wave, "fillColor") || readUI(readUI(catalog, "imageAttachments"), "textColor");
-  return tint && !solidBlack(tint) && !same(tint, clear) ? tint : null;
-}
-
-function animate(layer, key, start, end, seconds, repeat, reverse) {
-  const anim = cls("CABasicAnimation").animationWithKeyPath_(key);
-  anim.setFromValue_(start);
-  anim.setToValue_(end);
-  anim.setDuration_(seconds);
-  if (repeat) anim.setRepeatCount_(1000000);
-  if (reverse) anim.setAutoreverses_(true);
-  const timing = cls("CAMediaTimingFunction");
-  if (timing) anim.setTimingFunction_(timing.functionWithName_(reverse ? "easeInEaseOut" : "linear"));
-  layer.addAnimation_forKey_(anim, "tg." + key);
+  return rgb(edge.color, alpha);
 }
 
 function removeEdge(rec) {
-  if (!rec.fx) return;
   const fx = rec.fx;
   rec.fx = null;
-  fx.root.removeFromSuperlayer();
-  for (const part of fx.parts) part.removeAllAnimations();
+  if (fx && fx.native) {
+    try { fx.layer.removeAnimationForKey_(ANIMATION); } catch (_) {}
+  }
 }
 
-function buildEdge(rec, key, tintColor, moving, reading, expanded) {
-  const [,, w, h] = rec.box, inset = edge.width / 2 + 0.5;
-  const rect = [inset, inset, w - 2 * inset, h - 2 * inset];
-  const radius = Math.max(0, rec.radius - inset);
-  const Path = cls("UIBezierPath"), Shape = cls("CAShapeLayer");
-  const path = Path.bezierPathWithRoundedRect_cornerRadius_(rect, radius);
-  const root = cls("CALayer").layer();
-  root.setFrame_([0, 0, w, h]);
-  const parts = [];
-  function stroke(color, from, to, opacity, width = edge.width) {
-    const layer = Shape.layer();
-    layer.setFrame_([0, 0, w, h]);
-    layer.setPath_(path.CGPath());
-    layer.setFillColor_(clear.CGColor());
-    layer.setStrokeColor_(color.CGColor());
-    layer.setLineCap_("round");
-    layer.setLineWidth_(width);
-    layer.setStrokeStart_(from);
-    layer.setStrokeEnd_(to);
-    layer.setOpacity_(opacity);
-    root.addSublayer_(layer);
-    parts.push(layer);
-    return layer;
+// The color setter takes a CGColorRef. Keyframe arrays instead need color
+// objects. Read back this public property on a detached sample layer only.
+// Never hand Core Animation an array of numeric pointer values.
+function boxedColor(color) {
+  if (!sampleLayer) sampleLayer = cls("CALayer").layer();
+  sampleLayer.setBorderColor_(color.CGColor());
+  const boxed = sampleLayer.valueForKey_("borderColor");
+  if (!boxed || typeof boxed !== "object" ||
+      !/^(CGColor|__NSCFType|__NSCFColor)$/.test(nameOf(boxed))) throw Error("unboxed color");
+  return boxed;
+}
+
+function motion(fx) {
+  const w = fx.width;
+  switch (edge.style) {
+    case "Nhịp thở":
+      return { levels: [1, 0.82, 0.48, 0.22, 0.48, 0.82, 1] };
+    case "Nhịp đôi":
+      return { widths: [w, Math.min(4.5, w * 1.95), w, Math.min(3.8, w * 1.55), w, w, w, w, w, w, w, w, w] };
+    case "RGB":
+      return { colors: [edge.color, "Red", "Gold", "Mint", "Blue", "Violet", "Rose", edge.color] };
+    case "Cực quang":
+      return { colors: [edge.color, "Mint", "Violet", "Blue", edge.color], levels: [1, 0.55, 1, 0.55, 1] };
+    case "Gợn sóng":
+      return { widths: [w, Math.min(4.5, w * 2.4), w * 1.25, w * 0.8, w], once: true };
   }
-  const color = tintColor || rgb(edge.style === "Charging Flow" ? "Mint" : edge.color);
-  const style = edge.style;
-  if (style === "Battery Ring" || style === "Music Progress") {
-    stroke(color, 0, 1, 0.16);
-    const running = moving && reading.rate > 0 && reading.value < 1;
-    const ring = stroke(color, 0, running ? 1 : reading.value, 0.98);
-    if (running) animate(ring, "strokeEnd", reading.value, 1, (1 - reading.value) / reading.rate);
-  } else if (!moving) {
-    stroke(color, 0, 1, 0.7);
-  } else if (style === "Breathing" || style === "Music Glow") {
-    const ring = stroke(color, 0, 1, style === "Music Glow" ? 0.2 + 0.8 * reading.value : 0.3);
-    if (style === "Breathing") animate(ring, "opacity", 0.25, 1, edge.seconds / 2, true, true);
-  } else if (style === "Expand Ripple") {
-    const ring = stroke(color, 0, 1, 0);
-    if (rec.expanded != null && rec.expanded !== expanded) {
-      animate(ring, "lineWidth", edge.width * 4, edge.width, 0.48);
-      animate(ring, "opacity", 0.95, 0, 0.48);
-    }
+}
+
+function sample(fx, pos) {
+  const { widths, colors, levels } = fx.motion;
+  const a = Math.floor(pos), t = pos - a;
+  const blend = arr => t ? arr[a] * (1 - t) + arr[a + 1] * t : arr[a];
+  if (widths) return blend(widths);
+  const alpha = levels ? blend(levels) : 1;
+  if (!colors) return borderColor(fx.music, alpha);
+  if (!t) {
+    if (a === 0 || a === colors.length - 1) return fx.color;
+    return rgb(colors[a], alpha * edge.alpha);
+  }
+  const p = palette[colors[a]] || palette.Ice, q = palette[colors[a + 1]] || palette.Ice;
+  const components = p.map((v, i) => (v * (1 - t) + q[i] * t) / 255);
+  return Color.colorWithRed_green_blue_alpha_(...components, alpha * edge.alpha);
+}
+
+function nativeMotion(fx) {
+  const m = fx.motion;
+  const anim = cls("CAKeyframeAnimation").animationWithKeyPath_(m.widths ? "borderWidth" : "borderColor");
+  anim.setValues_(m.widths || (m.colors || m.levels).map((_, i) => boxedColor(sample(fx, i))));
+  anim.setDuration_(fx.duration);
+  if (!m.once) anim.setRepeatCount_(1000000);
+  fx.layer.addAnimation_forKey_(anim, ANIMATION);
+  fx.native = true;
+}
+
+// Compatibility path for bridges that cannot marshal Core Animation values.
+// One shared, capped timer, no view lookups, no display-link or audio sampling.
+function fallbackStep(fx, now) {
+  const { colors, widths, levels, once } = fx.motion;
+  const phase = (now - fx.start) / (1000 * fx.duration);
+  if (once && phase >= 1) {
+    fx.layer.setBorderWidth_(fx.width);
+    fx.fallback = false;
+    return;
+  }
+  const frames = colors || widths || levels;
+  const pos = (phase - Math.floor(phase)) * (frames.length - 1);
+  if (widths) {
+    fx.layer.setBorderWidth_(sample(fx, pos));
   } else {
-    // Two copies of the same closed path let a stroke cross the seam continuously.
-    path.appendPath_(Path.bezierPathWithRoundedRect_cornerRadius_(rect, radius));
-    function arc(c, a, b, opacity, width) {
-      const part = stroke(c, a / 2, b / 2, opacity, width);
-      animate(part, "strokeStart", a / 2, (a + 1) / 2, edge.seconds, true);
-      animate(part, "strokeEnd", b / 2, (b + 1) / 2, edge.seconds, true);
-    }
-    if (style === "Rainbow Flow" || style === "Aurora") {
-      const colors = style === "Aurora" ? ["Mint", "Ice", "Violet"] : ["Rose", "Gold", "Mint", "Ice", "Blue", "Violet"];
-      colors.forEach((name, i) => arc(rgb(name), i / colors.length, (i + 1) / colors.length,
-        style === "Aurora" ? [0.48, 0.92, 0.65][i] : 0.9));
-    } else if (style === "Comet") {
-      arc(color, 0, 0.09, 0.18);
-      arc(color, 0.09, 0.145, 0.42);
-      arc(color, 0.145, 0.18, 0.78);
-      arc(rgb("White"), 0.18, 0.188, 1, edge.width + 0.65);
-    } else {
-      arc(color, 0, 0.24, 0.95);
-      if (style === "Charging Flow") arc(color, 0.5, 0.74, 0.95);
-    }
+    // Cache a small, finite palette for the fallback, including alpha ramps.
+    const slot = Math.round(pos * 5);
+    if (fx.slot === slot) return;
+    fx.slot = slot;
+    if (!fx.steps[slot]) fx.steps[slot] = sample(fx, slot / 5);
+    fx.layer.setBorderColor_(fx.steps[slot].CGColor());
   }
-  rec.overlay.layer().addSublayer_(root);
-  rec.fx = { root, parts, key, moving, tintColor, value: reading.value, rate: reading.rate, stamp: Date.now() };
 }
 
-function updateEdge(rec, lowPower, refreshColor) {
+function runFallback() {
+  if (fallbackTicket === generation || !records.some(r => r.fx && r.fx.fallback)) return;
+  const ticket = generation;
+  fallbackTicket = ticket;
+  after(0.125, () => {
+    if (generation !== ticket) return;
+    fallbackTicket = -1;
+    if (!enabled || mode === "Original") return;
+    if (!queued && !busy) {
+      const now = Date.now();
+      for (const r of records) {
+        if (!r.fx || !r.fx.fallback) continue;
+        try { fallbackStep(r.fx, now); }
+        catch (_) { r.fx.fallback = false; }
+      }
+    }
+    runFallback();
+  });
+}
+
+function renderBorder(rec, pause) {
   const hidden = edge.minimal && activity === false;
   if (!!rec.minimal !== hidden) {
     rec.overlay.setHidden_(hidden);
     rec.minimal = hidden;
   }
   const expanded = rec.box[3] > 64;
-  const moving = !edge.eco && !lowPower;
-  if (hidden || edge.style === "Off" || rec.win.isHidden() || rec.view.isHidden()) {
-    removeEdge(rec);
-    rec.expanded = expanded;
-    return;
-  }
-  const reading = meterValue(rec.media);
-  if (!reading) {
-    removeEdge(rec);
-    if (diagnostic && !rec.noData) log("[T-Glass] No live data for " + edge.style);
-    rec.noData = true;
-    return;
-  }
-  rec.noData = false;
-  const key = [rec.geometry, edge.style, edge.color, edge.seconds, edge.width, moving].join("|");
+  const ripple = edge.style === "Gợn sóng";
+  const moving = !pause && !hidden && !["Tắt", "Tĩnh"].includes(edge.style) &&
+    !rec.win.isHidden() && !rec.view.isHidden();
+  const music = musicTint(rec.media);
+  const key = [edge.style, edge.width, edge.color, edge.alpha, edge.seconds, moving,
+    ripple && expanded].join("|");
   const old = rec.fx;
-  const color = refreshColor || !old ? mediaTint(rec.media) : old.tintColor;
-  if (old && key === old.key && same(color, old.tintColor)) {
-    if (edge.style === "Music Glow") {
-      if (moving && Math.abs(old.value - reading.value) > 0.04) {
-        old.parts[0].setOpacity_(0.2 + 0.8 * reading.value);
-        old.value = reading.value;
-      }
-      return;
+  if (old && key === old.key && same(music, old.music)) {
+    if (old.native && !old.motion.once && old.layer.respondsToSelector_("animationForKey:") &&
+        !old.layer.animationForKey_(ANIMATION)) {
+      old.native = false;
+      old.fallback = true;
     }
-    if (edge.style === "Music Progress") {
-      const predicted = old.value + (moving ? old.rate * (Date.now() - old.stamp) / 1000 : 0);
-      if (reading.rate === old.rate && Math.abs(predicted - reading.value) < 0.005) return;
-    } else if (edge.style !== "Battery Ring" || reading.value === old.value) return;
+    return;
   }
   removeEdge(rec);
-  buildEdge(rec, key, color, moving, reading, expanded);
-  rec.expanded = expanded;
+  const layer = rec.overlay.layer();
+  const width = edge.style === "Tắt" ? 0 : edge.width;
+  const color = borderColor(music, 1);
+  // Always commit the real model border first, including with motion disabled.
+  layer.setBorderColor_(color.CGColor());
+  layer.setBorderWidth_(width);
+  const fx = { layer, key, color, width, music };
+  rec.fx = fx;
+  if (!moving) return;
+  fx.motion = motion(fx);
+  fx.duration = fx.motion.once ? 0.6 : edge.seconds;
+  fx.start = Date.now();
+  fx.steps = [];
+  try { nativeMotion(fx); }
+  catch (_) { fx.fallback = true; }
+  if (diagnostic) log("[T-Glass] " + edge.style + (fx.native ? " · Core Animation" : " · direct"));
 }
 
-function paintEdges(refreshColor = true) {
-  if (edge.style === "Off" && !edge.minimal && !records.some(r => r.fx || r.minimal)) return;
-  if (refreshColor && edge.style !== "Off") {
-    if (lightController === undefined) lightController = readUI(cls("SBBacklightController"), "sharedInstance");
-    if (processInfo === undefined) processInfo = readUI(cls("NSProcessInfo"), "processInfo");
-    if ((readUI(lightController, "screenIsOn") ?? readUI(lightController, "isScreenOn")) === false) {
-      for (const r of records) if (r.fx) removeEdge(r);
-      return;
-    }
+function paintEdges() {
+  let pause = !!drag && drag.generation === generation;
+  if (!pause && !["Tắt", "Tĩnh"].includes(edge.style)) {
+    try {
+      if (lightController === undefined) lightController = readUI(cls("SBBacklightController"), "sharedInstance");
+      if (processInfo === undefined) processInfo = readUI(cls("NSProcessInfo"), "processInfo");
+      const screen = readUI(lightController, "screenIsOn") ?? readUI(lightController, "isScreenOn");
+      pause = screen === false || !!readUI(processInfo, "isLowPowerModeEnabled");
+    } catch (_) {}
   }
-  const low = edge.eco || (refreshColor && !!readUI(processInfo, "isLowPowerModeEnabled"));
   for (const rec of records) {
     if (rec.kind !== "glass") continue;
-    try { updateEdge(rec, low, refreshColor); }
+    try { renderBorder(rec, pause); }
     catch (_) {
-      removeEdge(rec);
-      if (!rec.failed) log("[T-Glass] Edge unavailable: " + edge.style);
+      if (!rec.failed) log("[T-Glass] Border unavailable");
       rec.failed = true;
     }
   }
-  scheduleGlow();
+  runFallback();
 }
 
-// Keep the faster check alive only while there is a native, visible waveform.
-function scheduleGlow() {
-  if (edge.style !== "Music Glow" || glowTicket === generation ||
-      !records.some(r => r.fx && r.fx.moving)) return;
-  const ticket = generation;
-  glowTicket = ticket;
-  after(0.4, () => {
-    if (generation !== ticket) return;
-    glowTicket = -1;
-    if (!enabled || busy || queued || !records.some(r => r.fx && r.fx.moving)) return;
-    paintEdges(false);
-  });
+// Update the model border on every slider step, but install keyframes just
+// once at the end of a drag. Never queue one delayed job per slider step.
+function editBorder(next) {
+  const animated = !["Tắt", "Tĩnh"].includes(next.style);
+  const sliding = animated && edge.style === next.style && edge.color === next.color &&
+    (edge.width !== next.width || edge.alpha !== next.alpha || edge.seconds !== next.seconds);
+  edge = next;
+  borderTimer();
+  if (sliding && (!drag || drag.generation !== generation)) {
+    const ticket = { generation, adjusting: false };
+    drag = ticket;
+    function finish() {
+      if (ticket !== drag || ticket.generation !== generation) return;
+      if (ticket.adjusting) { ticket.adjusting = false; after(0.1, finish); return; }
+      drag = null;
+      paintEdges();
+    }
+    after(0.1, finish);
+  } else if (sliding) drag.adjusting = true;
+  else drag = null;
+  paintEdges();
 }
 
-function meterTimer() {
-  if (!["Battery Ring", "Charging Flow"].includes(edge.style)) statusBar = null;
-  if (!enabled || mode === "Original" || edge.style === "Off") {
-    if (cancelMeter) cancelMeter();
-    cancelMeter = statusBar = null;
+function borderTimer() {
+  const active = enabled && mode !== "Original" && edge.style !== "Tắt" &&
+    (edge.style !== "Tĩnh" || edge.color === "Music Tint");
+  if (!active) {
+    if (cancelStatus) cancelStatus();
+    cancelStatus = null;
     return;
   }
-  if (cancelMeter) return;
-  cancelMeter = every(4, () => {
-    if (busy || queued || !enabled || mode === "Original") return;
-    paintEdges();
+  if (!cancelStatus) cancelStatus = every(4, () => {
+    if (!busy && !queued && enabled && mode !== "Original") paintEdges();
   });
 }

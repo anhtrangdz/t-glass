@@ -1,80 +1,68 @@
-# T-Glass cho jinsb
+# T-Glass 0.4.0 cho jinsb
 
-Bản thử nghiệm 0.3.0 dành cho iPhone SE 3 đã có Dynamic Island hệ thống. Gói chỉnh nền và viền, giữ sóng nhạc gốc của iOS. Gói không bật Dynamic Island, không ghi MobileGestalt và không thay đổi DuoBar.
+T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Bản này dùng trực tiếp viền của lớp nền Glass Lite cho cả ba kiểu nền. T-Glass giữ nguyên sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản 0.3.0 chưa được kiểm thử trên iPhone thật.** Mục tiêu là iOS 27.0.1 (24A446). Cấu trúc giao diện, nguồn dữ liệu nhạc và khả năng hiển thị vật liệu kính có thể thay đổi giữa các máy.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Bản 0.4.0 đã được kiểm tra bằng mô phỏng. Chưa xác nhận độ mượt hoặc màu hiển thị trên iPhone thật.
 
-## Cài và thử
+## Cập nhật
 
-Nếu đã cài bản cũ, chọn **Original**, làm mới **Sources** rồi chọn **Update** trên T-Glass. Đóng hẳn và mở lại jinsb một lần để nạp script mới, kích hoạt lại như thường lệ rồi chọn **Transparent**. Nếu chưa cài, vào **Sources → +**, dán địa chỉ sau và cài **T-Glass**.
+Nếu đã dùng T-Glass, chọn **Original**, làm mới **Sources** rồi nhấn **Update**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Kích hoạt lại như thường lệ và chọn **Glass Lite**. Giữ jinsb chạy nền.
+
+Để cài mới, vào **Sources → +**, dán liên kết sau rồi chọn **T-Glass**.
 
 ```text
 https://raw.githubusercontent.com/anhtrangdz/t-glass/main/repo.json
 ```
 
-**Gợi ý cho SE 3** — chọn **Transparent**, độ tối 30%, bật **Bỏ nền đen quanh sóng nhạc** và **Xử lý cả lớp phủ tối của sóng**. Giữ jinsb chạy nền. Thử mở và đóng Island khi viền đang ở **Off** trước. Sau đó thử **Comet**, màu Ice, độ dày 1 pt, chu kỳ 4 giây và chế độ Balanced.
+## Thử màu trước
 
-| Chế độ | Hiệu ứng |
+1. Chọn **Glass Lite**, đặt **Độ tối nền** ở 25–30%.
+2. Chọn **Kiểu viền → Tĩnh**, màu **Red**, độ dày **2 pt**, độ đậm **100%**. Đổi sang **Mint** để kiểm tra viền có đổi màu ngay cả khi không phát nhạc.
+3. Chọn **Nhịp đôi** để thử chuyển động. Mức dùng hằng ngày gợi ý là **1 pt**, **85%**, chu kỳ **4 giây**.
+
+Từ 0.3.0 lên 0.4.0, kiểu viền cũ được thay bằng **Tĩnh**. Các tùy chọn màu, độ dày và chu kỳ dùng lại giá trị đã lưu. Chọn **Tắt** nếu chỉ muốn nền, hoặc **Original** để hoàn tác toàn bộ.
+
+## Năm hiệu ứng
+
+| Kiểu viền | Cách nhận biết |
 | --- | --- |
-| Transparent | Nền màu nhẹ. 0% trong suốt hoàn toàn, 80% tối nhất. |
-| Glass Lite | Nền màu với viền sáng một pixel, không dùng bộ lọc mờ. |
-| Liquid Glass | Dùng vật liệu kính trong của UIKit khi có. Nếu còn đốm đen ở giữa, thử Glass Lite. |
-| Original | Hoàn tác các thay đổi của gói. |
+| Nhịp thở | Màu đã chọn sáng và dịu dần |
+| Nhịp đôi | Viền nở hai nhịp rồi nghỉ |
+| RGB | Toàn bộ viền chuyển qua dải màu rồi trở về màu đã chọn |
+| Cực quang | Màu đã chọn hòa qua xanh ngọc, tím và xanh lam với độ sáng thay đổi |
+| Gợn sóng | Viền nở nhẹ trong 0,6 giây khi chọn hiệu ứng và mỗi lần chuyển giữa thu gọn và mở rộng |
 
-Để kiểm tra, mở nhạc trên hình nền sáng, kéo độ tối từ 0% đến 50%, nhấn giữ Island và thu lại vài lần. Quan sát vùng giữa và ô quanh sóng nhạc. Có thể tắt riêng phần sửa nền sóng để đối chiếu. Chuyển sang **Original** hoặc tắt T-Glass trước khi gỡ. Nếu jinsb bị đóng đột ngột, một số màu nền có thể chưa được khôi phục cho tới khi iOS dựng lại giao diện. Nếu cần, tắt gói rồi khởi động lại máy.
+**Chu kỳ** áp dụng cho bốn hiệu ứng lặp. **Gợn sóng** chỉ chạy một lần mỗi lần đổi trạng thái. Hai kiểu đa sắc đổi màu cả đường viền. **Music Tint** lấy màu của trình phát khi iOS cung cấp được, dùng màu Ice khi thiếu dữ liệu.
 
-## Hiệu ứng viền
+## Hiệu năng và tương thích
 
-Chọn một hiệu ứng tại một thời điểm. **Off** là mặc định. **Eco** chuyển hiệu ứng sang viền tĩnh. Trong **Balanced**, nếu iOS báo nguồn điện thấp, viền cũng chuyển sang tĩnh. Công tắc ẩn khi trống chỉ ẩn phần trang trí của T-Glass nếu iOS báo Island hết nội dung.
+- Đường viền dùng `borderColor` và `borderWidth` ngay trên nền hiện có. Khi Island đổi kích thước, UIKit tự co giãn viền. Màu và độ dày được đặt trước khi gắn chuyển động.
+- Core Animation chạy hiệu ứng khi jinsb hỗ trợ. Nếu không truyền được giá trị động, gói chuyển sang cập nhật trực tiếp, tối đa 8 lần mỗi giây. Chế độ dự phòng có thể kém mượt hơn.
+- Kéo thanh chỉnh cập nhật viền ngay và gom thao tác dựng lại chuyển động. **Tĩnh** với màu cố định và **Tắt** không cần bộ hẹn giờ cho viền. Khi iOS báo nguồn điện thấp hoặc màn hình tắt, gói dừng chuyển động và giữ viền tĩnh.
+- **Glass Lite** dùng lớp màu nhẹ. **Transparent** ở độ tối 0% cho nền trong suốt. **Liquid Glass** dùng vật liệu UIKit nếu có, nếu thiếu thì dùng Glass Lite.
+- **Ẩn khi Island trống** chỉ ẩn phần trang trí của T-Glass khi hệ thống báo không có nội dung. Phần xử lý nền đen quanh sóng nhạc giữ nguyên từ 0.3.0.
+- Chọn **Original** hoặc tắt gói trước khi gỡ. Nếu đóng đột ngột, một số màu nền có thể chưa trở về ban đầu cho đến khi iOS dựng lại giao diện.
 
-| Hiệu ứng | Cách hiển thị |
-| --- | --- |
-| Comet | Đầu sáng và đuôi mờ chạy quanh viền |
-| Edge Light | Một đoạn sáng chạy dọc viền |
-| Breathing | Viền sáng và dịu dần |
-| Aurora / Rainbow Flow | Ba hoặc sáu đoạn màu chuyển động |
-| Expand Ripple | Viền lóe nhẹ lúc chuyển giữa trạng thái mở rộng và thu gọn |
-| Music Glow | Độ sáng dựa vào biên độ sóng mà trình phát cung cấp, lấy mẫu thưa để giảm tải |
-| Music Progress | Mức lấp đầy dựa trên thời gian đã phát và thời lượng bài hát |
-| Battery Ring | Mức lấp đầy theo phần trăm pin |
-| Charging Flow | Hai đoạn sáng chạy khi trạng thái pin báo đang sạc |
+## Nếu viền chưa hiện
 
-**Music Tint** ưu tiên màu sóng của iOS, sau đó thử màu chữ đi kèm ảnh bìa. Khi không có màu phù hợp, gói dùng màu Ice. Gói không tải ảnh bìa, không thu âm và không tự vẽ sóng. Aurora, Rainbow Flow và Charging Flow dùng bảng màu riêng. Hiệu ứng nhạc hoặc pin sẽ ẩn nếu thiếu số liệu cần thiết.
+Kiểm tra phiên bản 0.4.0 có mục **Kiểu viền**. Thử lại bằng viền **Tĩnh** màu **Red** và tắt **Ẩn khi Island trống**. Nếu có màu nhưng không chuyển động, kiểm tra chế độ nguồn điện thấp. Bật **Ghi log chẩn đoán** rồi đổi kiểu viền để xem các dòng `[T-Glass]`.
 
-## Nếu nền vẫn đen
+- `windows=0` hoặc `hosts=0` cho biết gói chưa tìm thấy cửa sổ hoặc khung nền thích hợp.
+- `Core Animation` hoặc `direct` mô tả cách gói yêu cầu hiệu ứng. Log không xác nhận hình ảnh thực tế.
+- `Border unavailable` báo lỗi thiết lập viền. `Reverted` báo gói gặp lỗi và đã thử hoàn tác.
 
-Bật **Ghi bố cục vào log jinsb** khi đang mở nhạc. Xem các dòng có tiền tố `[T-Glass]`. Chỉ cần chia sẻ những dòng liên quan, tránh gửi toàn bộ log.
-
-- `windows=0` nghĩa là chưa tìm thấy cửa sổ Dynamic Island.
-- `hosts=0` nghĩa là chưa tìm thấy khung phù hợp để đặt nền. Thanh độ tối có thể chưa có tác dụng.
-- `backgrounds=0` nghĩa là chưa xác định được lớp nền cần loại bỏ. Số lớn hơn 0 là số lớp được xử lý, không bảo đảm có thể nhìn xuyên qua mọi lớp hệ thống.
-- `waveViews=0` khi đang phát nhạc và bật tùy chọn sóng nghĩa là gói chưa tìm được phần sóng trong cửa sổ Island. Nếu ô đen nằm trong hình ảnh do tiến trình khác vẽ, gói không thể tách riêng phần đó.
-- Nếu sóng nhạt màu hoặc biến mất, tắt **Xử lý cả lớp phủ tối của sóng** để hoàn tác riêng phần xử lý sâu. Khi gửi phản hồi, chụp các dòng có `waveViews`, `WaveformView`, `contentLayer` hoặc `artworkDimLayer` nếu có.
-- `No live data` nghĩa là chưa lấy được dữ liệu thật. Thử mở rộng trình phát để iOS tạo thanh thời gian.
-- `Reverted` cho biết gói gặp lỗi và đã thử hoàn tác.
-
-Chẩn đoán bố cục ghi tên lớp và kích thước vào log tại máy. Gói không gửi log ra mạng. Có thể tắt chẩn đoán sau khi thử.
-
-## Cách hoạt động và giới hạn
-
-Gói tìm các lớp nền bên trong `SBSystemApertureWindow`, bao gồm lớp nền nằm ở cửa sổ Island riêng. Cả ba chế độ đều xử lý nền đen trước khi đặt một lớp không nhận chạm phía sau nội dung. Gói nhận diện khung sóng nhạc theo tên lớp MediaControls và tìm nền có kích thước tương ứng, tránh đổi màu vạch sóng và ảnh bìa.
-
-Khi khung đổi kích thước, bản 0.3.0 cho UIKit tự co giãn nền và tạm gỡ viền cũ. Với cửa sổ đã nhận diện, lần xử lý sớm chỉ kiểm tra các lớp đã lưu. Gói đợi khoảng 160 ms trước khi kiểm tra lại bố cục và có thể lùi thêm nếu vẫn còn sự kiện. Đây là khoảng hẹn, không phải số đo độ trễ thực tế. Chế độ dự phòng khi thiếu sự kiện kiểm tra cửa sổ đã biết mỗi 2 giây. Khi đã có cửa sổ, gói tìm lại toàn bộ định kỳ sau 20 giây hoặc khi đổi cửa sổ.
-
-Core Animation chạy chuyển động viền. Gói kiểm tra trạng thái viền mỗi 4 giây khi bật hiệu ứng. Riêng Music Glow có thể đọc biên độ mỗi 400 ms khi có dữ liệu và đang chạy chuyển động. Nếu nhận được tín hiệu màn hình tắt, gói gỡ viền. Thời điểm tạm dừng, tua bài hoặc thay đổi nguồn điện có thể được phản ánh trễ.
-
-Các lớp ẩn và lớp kính có đăng ký khôi phục qua `whenGone`. Riêng màu nền đen được vẽ trực tiếp trên khung được lưu trong phiên và phục hồi qua **Original** hoặc công tắc của gói. Bản này không chỉnh phần cứng camera trên iPhone có lỗ khoét màn hình.
+Gói không gửi log ra mạng. Nếu cần gửi phản hồi, chỉ chia sẻ những dòng liên quan tới T-Glass.
 
 ## Dựng và kiểm tra
 
-Dùng Node.js 22, không cần cài thư viện. Chạy trong thư mục này.
+Dùng Node.js 22 và chạy từ thư mục này.
 
 ```sh
 node build.mjs
 node --test test.mjs
 ```
 
-Các bài kiểm tra chạy gói JSON đã đóng gói trong mô hình JavaScript giả lập cây giao diện. Chúng kiểm tra mã SHA-256, chuyển chế độ, thay đổi kích thước, hoàn tác và xử lý bố cục lạ. Cần dùng iPhone để đánh giá hình ảnh thật và phản hồi khi chạm.
+Bộ kiểm tra dùng chính gói JSON đã đóng gói trong mô hình giao diện JavaScript. Nó kiểm tra mã SHA-256, năm hiệu ứng, đổi màu, chuyển chế độ, cách xử lý khi thiếu API, gom sự kiện và hoàn tác.
 
 ## Ghi công
 

@@ -31,7 +31,7 @@ function undo(record) {
     record.overlay.removeFromSuperview();
     if (record.minimal) record.overlay.setHidden_(false);
     record.minimal = false;
-    record.win = record.media = record.expanded = null;
+    record.win = record.media = null;
     record.view = null;
     record.geometry = null;
     // whenGone retains each registered view. Reuse detached views on mode changes.
@@ -113,11 +113,6 @@ function newSurface(mode) {
   }
   overlay.setAutoresizingMask_(18);
   overlay.setClipsToBounds_(true);
-  if (type === "Glass Lite") {
-    const layer = overlay.layer();
-    layer.setBorderColor_(Color.colorWithWhite_alpha_(1, 0.36).CGColor());
-    layer.setBorderWidth_(1 / (device.scale || 2));
-  }
   whenGone(overlay, "setHidden:", 1);
   return { overlay, type, mode, kind: "glass" };
 }
@@ -149,7 +144,6 @@ function addGlass(host, box, mode, tint, win, media) {
   rec.win = win;
   rec.media = media;
   rec.box = box;
-  rec.radius = radius;
   const geometry = box.join(",") + ":" + radius;
   if (rec.geometry !== geometry) {
     glass.setFrame_(box);
@@ -269,7 +263,7 @@ function inspect(win, diagnostic, fixWave) {
   const parents = backgroundParents(win);
   const hosts = [], fills = [], decorations = [], lines = [], waves = [];
   const plates = [], waveRoots = [];
-  const wantsMedia = edge.style.startsWith("Music") || (edge.style !== "Off" && edge.color === "Music Tint");
+  const wantsMedia = edge.style !== "Tắt" && edge.color === "Music Tint";
   const sharedMedia = {};
   let context = sharedMedia;
   let budget = 80, mediaBudget = 40;
@@ -280,7 +274,6 @@ function inspect(win, diagnostic, fixWave) {
   }
   function observe(v, name) {
     if (name === "MRUArtworkView") context.art = v;
-    if (name === "MRUNowPlayingTimeControlsView") context.time = v;
     if (!waveName.test(name)) return false;
     if (!context.wave || name === "MRUWaveformView") context.wave = v;
     if (fixWave) {
@@ -450,11 +443,14 @@ function configure() {
   const debug = !!pref("diagnostics");
   const value = Number(pref("tint") ?? 25);
   tint = Number.isFinite(value) ? Math.max(0, Math.min(80, value)) : 25;
-  // A slider drag must not walk the view tree or rebuild the effect.
-  if (enabled && !changed && next === mode && wave === fixWave && deep === deepWave && debug === diagnostic &&
+  // Reuse existing surfaces for all appearance controls. Only media tint may
+  // need a first lookup when the normal waveform pass is disabled.
+  const needsMedia = !wave && edge.color !== "Music Tint" && nextEdge.color === "Music Tint";
+  if (enabled && !needsMedia && next === mode && wave === fixWave && deep === deepWave && debug === diagnostic &&
       records.some(r => r.kind === "glass")) {
     try {
       for (const r of records) if (r.kind === "glass") applyTint(r, tint);
+      if (changed) editBorder(nextEdge);
       return;
     } catch (_) { /* rebuild if an old view disappeared */ }
   }
@@ -466,7 +462,7 @@ function configure() {
   deepWave = deep;
   edge = nextEdge;
   diagnostic = debug;
-  meterTimer();
+  borderTimer();
   refresh();
 }
 
@@ -506,9 +502,6 @@ function layoutChanged(view) {
       if (win && !windows.some(w => same(w, win)) && nameOf(win) === WINDOW) refresh(true);
       else for (const r of records) {
         if (r.kind === "hidden" && r.view.isHidden() === false) r.view.setHidden_(true);
-        if (!r.fx) continue;
-        const bounds = r.view.bounds();
-        if (bounds[2] !== r.box[2] || bounds[3] !== r.box[3]) removeEdge(r);
       }
     } catch (_) { /* always let the final pass reconcile the window */ }
     after(0.16, settle);
