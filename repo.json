@@ -1,0 +1,16 @@
+{
+  "name": "T-Glass · anhtrangdz",
+  "packages": [
+    {
+      "id": "io.github.anhtrangdz.tglass",
+      "name": "T-Glass",
+      "version": "0.1.0",
+      "author": "anhtrangdz",
+      "section": "Status Bar",
+      "only": "bar",
+      "description": "Thử nghiệm nền kính hoặc trong suốt cho Dynamic Island đã bật. Dành cho SE 3. Cảm hứng từ mineland của Huy Nguyễn (34306).",
+      "file": "packages/io.github.anhtrangdz.tglass-0.1.0.json",
+      "sha256": "20c738f84da173d703cecd71e3b0e9d747b525e0f996d0fe61b4993c04083e2f"
+    }
+  ]
+}

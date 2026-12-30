@@ -1,0 +1,20 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { Script } from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+
+const root = fileURLToPath(new URL('.', import.meta.url));
+const read = file => readFileSync(join(root, file), 'utf8').replaceAll('\r\n', '\n');
+const encode = value => JSON.stringify(value, null, 2) + '\n';
+const { prefs, ...meta } = JSON.parse(read('manifest.json'));
+const script = read('tweak.js');
+new Script(script, { filename: 'tweak.js' });
+const pkg = encode({ ...meta, prefs, script });
+const file = 'packages/' + meta.id + '-' + meta.version + '.json';
+const sha256 = createHash('sha256').update(pkg).digest('hex');
+const repo = { name: 'T-Glass · anhtrangdz', packages: [{ ...meta, file, sha256 }] };
+mkdirSync(join(root, 'packages'), { recursive: true });
+writeFileSync(join(root, file), pkg);
+writeFileSync(join(root, 'repo.json'), encode(repo));
+console.log(file, sha256);
