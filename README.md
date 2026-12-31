@@ -1,34 +1,41 @@
-# T-Glass 0.5.2 cho jinsb
+# T-Glass 0.6.0 cho jinsb
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Bản 0.5.2 chưa chạy bộ kiểm thử mô phỏng và chưa kiểm thử trên SE 3 thật.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.6.0. Chưa kiểm thử trên SE 3 thật.
 
-## Giảm nháy đen khi về Home ở 0.5.2
+## Chỉnh trực tiếp nền Island
 
-Khi đang nghe YouTube và trở về Home, T-Glass đặt kính và viền ngay trong lần xử lý nền của khung nhạc mới. Nếu iOS tạm thời trả về bán kính bằng 0, gói chuyển màu nền sang lớp kính hiện có. Viền được giữ nguyên để tránh khởi động lại hiệu ứng và khôi phục màu đen giữa chừng. Chọn **Transparent** và đặt **Độ tối nền** về **0%** nếu muốn bỏ hẳn màu tối do T-Glass thêm vào.
+Chọn **Transparent → Kiểu viền → Tắt** để giữ nguyên các thành phần gốc của Island và chỉ làm trong nền. Ở thiết lập này T-Glass không tạo thêm view. iOS tiếp tục điều khiển vị trí, kích thước, bo góc, vùng chạm, chuyển động mở và thu trình phát.
 
-## Sửa lỗi đổi viền và Liquid Glass ở 0.5.1
+| Chế độ | Nền | Lớp riêng |
+| --- | --- | --- |
+| **Transparent** | Xóa màu đen trực tiếp trên khung và lớp nền được nhận diện. Luôn trong suốt, kể cả khi đang lưu độ tối khác 0%. | Chỉ có viền nếu bật |
+| **Glass Lite** | Đặt độ tối trực tiếp trên nền gốc. Nếu khung tạm mất cả góc bo và mặt nạ, gói giữ nền trong cho tới khi hình dạng được khôi phục. | Chỉ có viền nếu bật |
+| **Liquid Glass** | Làm trong nền gốc, sau đó dùng vật liệu kính UIKit và mức tối đã chọn. Nếu thiếu vật liệu, gói dùng Glass Lite. | Một lớp kính kiêm viền |
+| **Original** | Hoàn tác T-Glass | Không |
 
-- Bản 0.5.0 có thể áp dụng hiệu ứng vào khung cũ sau khi iOS thay cửa sổ. Bản 0.5.1 tìm lại Island khi chọn nền, màu hoặc kiểu viền và áp dụng lựa chọn ngay trong lần nhận cài đặt. Viền nằm trên một lớp riêng không nhận thao tác chạm.
+## Đổi viền và Liquid Glass
+
+- Khi chọn nền, màu hoặc kiểu viền, gói tìm lại Island và áp dụng ngay khi nhận cài đặt. Viền không nhận thao tác chạm và không đổi viền sẵn có của hệ thống.
 - Nếu chưa có khung đang hiện, gói thử lại tối đa ba lần trong khoảng một giây. Gói cũng kiểm tra các giá trị cài đặt mỗi giây để nhận thay đổi bị bỏ lỡ và kiểm tra lại cửa sổ sau khi chỉnh. Thời gian phục hồi thực tế phụ thuộc vào lúc jinsb chạy được bộ hẹn giờ.
 - Liquid Glass dùng [cấu hình bo góc dạng viên thuốc của UIKit](https://developer.apple.com/documentation/uikit/uicornerconfiguration-c.class/capsuleconfigurationwithmaximumradius%3A) khi có và luôn đặt bán kính trên lớp kính. Lớp này tự giới hạn nội dung theo góc bo, kể cả khi cấu hình góc của khung hệ thống là hình chữ nhật. Gói không đổi góc, kích thước hay vùng chạm của Island gốc.
 
 ## Nền Island khi vào ứng dụng nhạc và trở về
 
-- Với **Glass Lite** và **Transparent**, nếu khung gốc có góc bo sẵn và không có viền riêng, gói đặt màu nền trực tiếp lên khung đó. iOS điều khiển kích thước, vị trí, góc bo và chuyển động mở rộng, thu nhỏ.
-- Với **Liquid Glass** hoặc khi khung không phù hợp, T-Glass dùng chung lớp tự co giãn cho cả kính và viền.
 - T-Glass chỉnh độ trong suốt của nhóm nền hệ thống khi nhận diện được riêng nhóm đó. Bóng đen, màu nền của khung và lớp phủ lúc chuyển ứng dụng được xử lý riêng. T-Glass không hạ độ sáng của toàn bộ trình phát.
-- Khi hai cửa sổ giao nhau, T-Glass trì hoãn việc trả màu đen cho cửa sổ đang mờ đi. Sau lúc đổi ứng dụng, gói kiểm tra lại các lớp đã biết năm lần trong khoảng hai giây rồi dừng. Phần kiểm tra này không quét lại toàn bộ giao diện.
+- T-Glass giữ nền đã chỉnh trên cửa sổ còn hiện, ngay cả khi iOS tạm bỏ nó khỏi danh sách. Khi đổi chế độ hoặc chuyển từ trình phát về Island trống, gói không ghi lại màu đen gốc lên khung. Gói lưu trạng thái của tối đa sáu khung vừa rời màn hình để hỗ trợ hoàn tác.
+- Sau khi chuyển ứng dụng, gói kiểm tra bổ sung năm lần trong khoảng hai giây. Khi chờ, gói kiểm tra nền đã nhận diện mỗi giây và tìm lại các cửa sổ định kỳ mỗi 20 giây.
 
-Để kiểm tra, phát nhạc rồi về màn hình chính. Chạm một lần lên Island để mở ứng dụng đang phát, sau đó bấm Home để quay lại. Thử lại vài lần, kể cả khi quay lại ngay. Nếu khó phân biệt nền đen với màu kính đã chọn, thử **Transparent** với **Độ tối nền** ở 0% trên hình nền sáng.
+Để kiểm tra, chọn **Transparent** trên hình nền sáng, phát nhạc rồi về màn hình chính. Chạm một lần lên Island để mở ứng dụng đang phát, sau đó bấm Home để quay lại. Thử lại vài lần, kể cả khi quay lại ngay.
 
 Nếu còn chớp đen, bật **Ghi log chẩn đoán**, thực hiện lại hai thao tác trên và xem các dòng `[T-Glass]`. Các dấu `idle` và `player` tương ứng với lúc hệ thống báo Island trống và có nội dung. Ảnh chụp tạm thời do hệ thống tạo trong lúc chuyển ứng dụng nằm ngoài phần nền mà T-Glass chỉnh sửa.
 
 | Trong log | Ý nghĩa |
 | --- | --- |
 | `native=1` | Một khung dùng màu nền trực tiếp của iOS. |
-| `native=0` | Gói đang dùng lớp kính riêng hoặc chưa tìm được khung. Kiểm tra thêm `hosts`. |
+| `native=0` | Chưa nhận diện được khung Island. Kiểm tra thêm `hosts`. |
+| `rims=0 materials=0` | Không có lớp viền hay lớp vật liệu riêng. |
 | `parents` | Số nhóm nền riêng mà T-Glass đã đặt độ đục về 0. |
 | `shadows` | Số bóng đen của khung đã được tắt. |
 | `prefs` | Gói nhận lựa chọn từ jinsb và tìm lại Island. |
@@ -38,7 +45,7 @@ Chọn **Original** để trả lại màu, viền và bóng ban đầu. Nếu �
 
 ## Cập nhật
 
-Nếu đã dùng T-Glass, chọn **Original**, làm mới **Sources** rồi nhấn **Update**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Kích hoạt lại như thường lệ và chọn lại kiểu nền bạn đang dùng. Giữ jinsb chạy nền.
+Nếu đã dùng T-Glass, chọn **Original**, làm mới **Sources** rồi nhấn **Update** lên **0.6.0**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Bấm **Insert** rồi chọn **Transparent**. Giữ jinsb chạy nền.
 
 Để cài mới, vào **Sources → +**, dán liên kết sau rồi chọn **T-Glass**.
 
@@ -48,7 +55,7 @@ https://raw.githubusercontent.com/anhtrangdz/t-glass/main/repo.json
 
 ## Thử màu trước
 
-1. Chọn **Glass Lite**, đặt **Độ tối nền** ở 25–30%.
+1. Chọn **Glass Lite**, đặt **Độ tối kính** ở 10–15%.
 2. Chọn **Kiểu viền → Tĩnh**, màu **Red**, độ dày **2 pt**, độ đậm **100%**. Đổi sang **Mint** để kiểm tra viền có đổi màu ngay cả khi không phát nhạc.
 3. Không chạm Island, chuyển **Nhịp đôi → RGB → Tĩnh**. Thử cả khi phát nhạc và khi Island trống. Chọn **Liquid Glass**, mở rộng rồi thu gọn trình phát để kiểm tra hai đầu của lớp kính.
 
@@ -71,7 +78,7 @@ Từ 0.3.0 lên 0.4.0, kiểu viền cũ được thay bằng **Tĩnh**. Các t�
 - Đường viền dùng `borderColor` và `borderWidth` trên lớp của T-Glass. Khi Island đổi kích thước, UIKit tự co giãn viền. Màu và độ dày được đặt trước khi gắn chuyển động.
 - Core Animation chạy hiệu ứng khi jinsb hỗ trợ. Nếu không truyền được giá trị động, gói chuyển sang cập nhật trực tiếp, tối đa 8 lần mỗi giây. Chế độ dự phòng có thể kém mượt hơn.
 - Kéo thanh chỉnh cập nhật viền ngay và gom thao tác dựng lại chuyển động. **Tĩnh** với màu cố định và **Tắt** không cần bộ hẹn giờ cho viền. Khi iOS báo nguồn điện thấp hoặc màn hình tắt, gói dừng chuyển động và giữ viền tĩnh.
-- **Glass Lite** và **Transparent** đều dùng màu nền nhẹ theo thanh **Độ tối nền**. Đặt về 0% để bỏ màu nền. **Liquid Glass** dùng vật liệu UIKit nếu có, nếu thiếu thì dùng Glass Lite.
+- **Độ tối kính** áp dụng cho **Glass Lite** và **Liquid Glass**. Mức 0% bỏ màu tối do gói thêm vào.
 - **Ẩn khi Island trống** chỉ ẩn phần trang trí của T-Glass khi hệ thống báo không có nội dung. Phần xử lý nền đen quanh sóng nhạc giữ nguyên từ 0.3.0.
 
 ## Nếu viền chưa hiện
@@ -80,7 +87,7 @@ Thử lại bằng viền **Tĩnh** màu **Red** và tắt **Ẩn khi Island tr�
 
 - `windows=0` hoặc `hosts=0` cho biết gói chưa tìm thấy cửa sổ hoặc khung nền thích hợp.
 - `Core Animation` hoặc `direct` mô tả cách gói yêu cầu hiệu ứng. Log không xác nhận hình ảnh thực tế.
-- `Border unavailable` báo lỗi thiết lập viền. `Reverted` báo gói gặp lỗi và đã thử hoàn tác.
+- `Border unavailable` báo lỗi thiết lập viền. `Retrying` báo gói gặp lỗi đọc giao diện và sẽ kiểm tra lại.
 
 Gói không gửi log ra mạng. Nếu cần gửi phản hồi, chỉ chia sẻ những dòng liên quan tới T-Glass.
 

@@ -76,7 +76,7 @@ class View {
   clipsToBounds() { return this.clips; }
   setNeedsDisplay() { this.displays = (this.displays || 0) + 1; }
   setFrame_(f) { this.frame = [...f]; this.frameWrites = (this.frameWrites || 0) + 1; }
-  setBackgroundColor_(c) { this.fill = c; }
+  setBackgroundColor_(c) { this.paintLog?.push(c); this.fill = c; }
   backgroundColor() { return this.fill; }
   contentView() { return this.children[0]; }
   insertSubview_atIndex_(v, i) { this.children.splice(i, 0, v); v.parent = this; }
@@ -87,7 +87,7 @@ class View {
 }
 
 function fixture(mode = 'Liquid Glass', opts = {}) {
-  const prefs = { ...defaults, mode };
+  const prefs = { ...defaults, mode, ...opts.prefs };
   const gain = new View('_SBGainMapView');
   const content = new View('_SBSystemApertureContainerViewContentView', [new View('UILabel')]);
   const host = new View('SBSystemApertureContainerView', [content]);
@@ -100,7 +100,7 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
   const windows = opts.empty ? [] : [win];
   const logs = [], gone = new Map();
   const queue = [], hooks = new Map();
-  const session = { gain, content, host, win, windows, logs, prefs, queue, hooks, searches: 0, timers: new Map() };
+  const session = { gain, content, host, win, windows, logs, prefs, queue, hooks, searches: 0, timers: new Map(), created:0 };
   const classes = {
     SBBacklightController: opts.backlight,
     NSProcessInfo: opts.power,
@@ -125,7 +125,7 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
       setDuration_(v) { this.duration = v; }, setRepeatCount_(v) { this.repeat = v; }
     }) },
     _SBGainMapView: {},
-    UIView: { alloc: () => ({ initWithFrame_: () => new View('UIView') }) },
+    UIView: { alloc: () => ({ initWithFrame_: () => { session.created++; return new View('UIView'); } }) },
     UIColor: {
       blackColor: () => black, clearColor: () => clear,
       colorWithCGColor_: value => value === 1 ? black : clear,
@@ -142,6 +142,7 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
     UIGlassEffect: opts.noGlass ? null : { effectWithStyle_: n => 'glass-' + n },
     UIVisualEffectView: { alloc: () => ({
       initWithEffect_(effect) {
+        session.created++;
         const view = new View('UIVisualEffectView', [new View('UIView')]);
         view.effect = effect;
         if (opts.capsules) {
@@ -224,7 +225,7 @@ test('Transparent, Original and the master switch restore fills and decorations'
   f.prefs.mode = 'Transparent';
   f.change();
   assert.equal(f.host.children[0].type, 'UIView');
-  assert.equal(f.host.children[0].fill.a, 0.25);
+  assert.equal(f.host.children[0].fill,clear);
   assert.equal(f.host.children[1], f.content);
   assert.equal(f.host.fill, clear);
   assert.equal(f.content.fill, clear);
@@ -247,9 +248,11 @@ test('Transparent, Original and the master switch restore fills and decorations'
   assert.equal(f.host.fill.red, true);
 });
 
-test('missing glass falls back to a single noninteractive tinted surface', () => {
-  const f = fixture('Liquid Glass', { noGlass: true });
+test('missing glass falls back to a native fill and one clear noninteractive rim', () => {
+  const f = fixture('Liquid Glass', { noGlass: true, rounded:true });
   const surface = f.host.children[0];
+  assert.equal(surface.fill,clear);
+  assert.equal(f.host.fill.a,0.25);
   assert.equal(surface.type, 'UIView');
   assert.equal(surface.width, 1);
   assert.equal(surface.stroke[3], 0.85);
@@ -267,6 +270,9 @@ test('no window, late window and disappearing window', () => {
   assert.equal(foreign.children[0].hidden, false);
   assert.equal(f.gain.hidden, true);
   f.windows.pop();
+  f.tick();
+  assert.equal(f.gain.hidden,true);
+  f.win.hidden=true;
   f.tick();
   assert.equal(f.gain.hidden, false);
 });
@@ -336,13 +342,22 @@ test('diagnostics log only geometry and names once per layout', () => {
   assert.doesNotMatch(f.logs.join(' '), /private text/);
 });
 
-test('on a bridge error, undo changes already made', () => {
+test('a temporary read error preserves the visible paint and retries', () => {
   const f = fixture();
+  const glass=f.host.children[0];
+  const original=f.win.subviews;
   f.win.subviews = () => { throw Error('test'); };
   f.tick();
-  assert.equal(f.gain.hidden, false);
-  assert.equal(f.host.children.length, 1);
-  assert.match(f.logs.at(-1), /Reverted/);
+  assert.equal(f.gain.hidden,true);
+  assert.equal(f.host.children[0],glass);
+  assert.match(f.logs.at(-1), /Retrying/);
+  f.win.subviews=original;
+  f.host.fill=black;
+  f.tick(1);
+  assert.equal(f.host.fill,clear);
+  f.toggle(false);
+  assert.equal(f.gain.hidden,false);
+  assert.equal(glass.parent,null);
 });
 
 test('separate plate must be black, behind the host and aligned in window coordinates', () => {
@@ -376,15 +391,16 @@ test('an unrecognized window layout keeps visible content in place', () => {
 
 test('tint slider reuses a noninteractive surface and never rescans on drag', () => {
   for (const mode of ['Transparent', 'Glass Lite', 'Liquid Glass']) {
-    const f = fixture(mode);
+    const f = fixture(mode,{rounded:true});
     const surface = f.host.children[0];
     const scans = f.win.scans;
     for (let i = 0; i < 100; i++) {
       const value = (i * 5) % 85;
       f.prefs.tint = value;
       f.change();
-      const fill = mode === 'Liquid Glass' ? surface.contentView().fill : surface.fill;
-      if (value === 0) assert.equal(fill, clear);
+      const fill = mode === 'Liquid Glass' ? surface.contentView().fill : f.host.fill;
+      if (mode !== 'Liquid Glass') assert.equal(surface.fill,clear);
+      if (value === 0 || mode === 'Transparent') assert.equal(fill, clear);
       else assert.equal(fill.a, value / 100);
       assert.equal(surface, f.host.children[0]);
       assert.equal(surface.interactive, false);
@@ -506,9 +522,10 @@ test('a replaced window is discovered, stale callbacks after switch-off do nothi
   const layout = f.hooks.get('SBSystemApertureContainerView:layoutSubviews');
   layout(newHost, () => {});
   f.queue.shift().fn();
-  assert.equal(f.gain.hidden, false);
+  assert.equal(f.gain.hidden, true);
   assert.equal(newHost.children.length, 1);
   f.toggle(false);
+  assert.equal(f.gain.hidden,false);
   f.queue.shift().fn();
   assert.equal(newHost.children.length, 0);
   assert.equal(f.queue.length, 0);
@@ -541,7 +558,8 @@ test('optional waveform accessors cannot break the main tint', () => {
   f.tick();
   assert.equal(wave.fill, clear);
   assert.equal(f.gain.hidden, true);
-  assert.equal(f.host.children[0].fill.a, 0.25);
+  assert.equal(f.host.children[0].fill,clear);
+  assert.equal(f.host.fill,clear);
 });
 
 test('mode change during animation cancels both pending and trailing passes', () => {
@@ -621,7 +639,7 @@ const animation = surface => surface.animations['tglass.rim'];
 test('five effects plus static and disabled have their own key for 0.3 upgrades', () => {
   assert.deepEqual(pkg.prefs.find(p => p.key === 'rim').options, ['Tắt', 'Tĩnh', ...motionStyles]);
   assert.equal(defaults.rim, 'Tĩnh');
-  assert.equal(defaults.mode, 'Glass Lite');
+  assert.equal(defaults.mode, 'Transparent');
   assert.equal(pkg.prefs.some(p => p.key === 'edge'), false);
   const f = fixture('Glass Lite');
   const surface = select(f, undefined, { edge: 'Off', power: 'Eco', accent: 'Violet' });
@@ -938,6 +956,7 @@ test('new window is protected before window discovery and after a stale layout c
   assert.equal(newContent.fill, clear);
   assert.equal(newWin.children[0].hidden, true);
   f.hooks.get(f.host.type + ':layoutSubviews')(f.host, () => {});
+  f.win.hidden=true;
   drain(f);
   assert.equal(newHost.children.length, 2);
   assert.equal(f.gain.hidden, false);
@@ -988,7 +1007,7 @@ test('layout-free repaints of a black or fading black container are suppressed i
     new View('UIWindow', [foreign]);
     for (const color of [black, faded, red, null, black]) {
       setter(view, (v = color) => view.setBackgroundColor_(v), color);
-      assert.equal(view.fill, color === black || color === faded ? clear : color);
+      assert.equal(view.fill, color === black || color === faded || (view === f.host && !color) ? clear : color);
       setter(foreign, (v = color) => foreign.setBackgroundColor_(v), color);
       assert.equal(foreign.fill, color);
     }
@@ -1057,10 +1076,15 @@ test('the outgoing player does not turn black while its window is still fading o
   assert.equal(f.gain.hidden, true);
   assert.equal(f.host.fill, clear);
   drain(f);
+  assert.equal(f.host.fill,clear);
+  f.win.hidden=true;
+  f.tick();
   assert.equal(f.gain.hidden, false);
-  assert.equal(f.host.fill, black);
+  assert.equal(f.host.fill, clear);
   assert.equal(incoming.fill, clear);
   assert.equal(incoming.children.length, 1);
+  f.toggle(false);
+  assert.equal(f.host.fill,black);
 });
 
 test('late attachment, delayed window enumeration and a repaint after settlement', () => {
@@ -1121,7 +1145,8 @@ test('native tint follows a rounded Island and only the owned rim changes geomet
     assert.deepEqual(host.children, [rim, f.content]);
     assert.equal(rim.interactive,false);
     assert.equal(rim.fill,clear);
-    assert.equal(host.fill.a, 0.25);
+    if (mode==='Transparent') assert.equal(host.fill,clear);
+    else assert.equal(host.fill.a, 0.25);
     assert.equal(host.width, 0);
     assert.equal(rim.width, 1);
     const geometry = { bounds: {}, position: {}, transform: {}, cornerRadius: {}, opacity: {} };
@@ -1196,7 +1221,7 @@ test('native background and all five effects survive rapid player and idle trans
 });
 
 test('hide when empty clears only our tint and border, never the actual Island', () => {
-  const f = fixture('Transparent', { rounded: true });
+  const f = fixture('Glass Lite', { rounded: true });
   const rim = select(f, 'RGB', { minimal: true, tint: 45 });
   for (const active of [false, true, false]) {
     setActivity(f, active);
@@ -1236,7 +1261,7 @@ test('native mode changes preserve the system fill and reuse at most one blur vi
         assert.equal(host.children.length,2);
         assert.equal(host.children[0].fill,clear);
         assert.equal(host.children[1],f.content);
-        assert.equal(host.fill.a ?? 0, i * 5 / 100);
+        assert.equal(host.fill.a ?? 0, mode==='Transparent' ? 0 : i * 5 / 100);
         assert.equal(host.width, 0);
         assert.equal(host.children[0].width,1);
       }
@@ -1368,12 +1393,16 @@ test('outgoing window stays transparent beyond initial layout, then releases all
   assert.ok(elapsed >= 1.8 && elapsed <= 2.1);
   assert.equal(win.scans, before);
   assert.equal(f.searches, searches);
-  assert.equal(f.host.fill, black);
+  assert.equal(f.host.fill,clear);
+  f.win.hidden=true;
+  f.tick();
+  assert.equal(f.host.fill, clear);
   assert.equal(f.gain.hidden, false);
   assert.equal(f.host.opaque, true);
   assert.equal(animation(f.host), undefined);
   assert.equal(incoming.fill, clear);
   f.toggle(false);
+  assert.equal(f.host.fill,black);
   assert.equal(incoming.fill, black);
   assert.equal(incoming.opaque, true);
 });
@@ -1454,7 +1483,7 @@ test('a host that switches between flat and rounded layouts never has two visibl
     } else {
       assert.equal(f.host.fill, clear);
       assert.equal(f.host.children.length, 2);
-      assert.equal(f.host.children[0].fill.a, 0.25);
+      assert.equal(f.host.children[0].fill,clear);
     }
   }
   f.toggle(false);
@@ -1573,7 +1602,7 @@ test('all five choices paint immediately on idle and active Islands without tapp
 });
 
 test('late or missing onPrefs notification recovers from local preferences without a gesture', () => {
-  const f = fixture('Transparent',{rounded:true});
+  const f = fixture('Glass Lite',{rounded:true});
   const rim = f.host.children[0];
   f.change(); // event arrived before the saved change
   Object.assign(f.prefs,{rim:'Nhịp đôi', accent:'Gold', line:2, tint:45,diagnostics:true});
@@ -1582,7 +1611,7 @@ test('late or missing onPrefs notification recovers from local preferences witho
   assert.equal(rim.width,2);
   assert.equal(rim.stroke[1],212/255);
   assert.equal(f.host.fill.a,0.45);
-  assert.ok(f.logs.some(x=>x.includes('sync Transparent / Nhịp đôi / Gold')));
+  assert.ok(f.logs.some(x=>x.includes('sync Glass Lite / Nhịp đôi / Gold')));
   Object.assign(f.prefs,{mode:'Liquid Glass',rim:'RGB'});
   f.tick(1);
   const glass=f.host.children[0];
@@ -1603,6 +1632,7 @@ test('a late replacement after a successful edit gets the latest color and effec
   const host=new View(f.host.type);
   const win=new View(f.win.type,[host]);
   f.windows.splice(0,1,win);
+  f.win.hidden=true;
   f.tick(1);
   const rim=host.children[0];
   assert.equal(animation(rim).key,'borderWidth');
@@ -1656,6 +1686,7 @@ test('a slider edit reaches a silently replaced window on the next check', () =>
   const f=fixture('Liquid Glass');
   const host=new View(f.host.type);
   f.windows.splice(0,1,new View(f.win.type,[host]));
+  f.win.hidden=true;
   f.prefs.tint=60;
   f.change();
   f.tick(1);
@@ -1673,6 +1704,7 @@ test('an incoming Island known only by its visible event can take a choice befor
   assert.equal(animation(rim).key,'borderColor');
   assert.equal(rim.stroke[1],93/255);
   f.windows.splice(0,1,win);
+  f.win.hidden=true;
   drain(f);
   assert.equal(host.children[0],rim);
   assert.equal(animation(rim).key,'borderColor');
@@ -1739,4 +1771,158 @@ test('a reset layer, lost clipping and a hidden rim can recover with unchanged b
   f.change();
   assert.equal(fresh.width,1);
   assert.equal(fresh.stroke[3],0.85);
+});
+
+test('Transparent with rim off changes the real Island without allocating a single subview',()=>{
+  for(const radius of [0,18]) {
+    const f=fixture('Original',{rounded:true,borderWidth:2,prefs:{rim:'Tắt',tint:80}});
+    const {host,content}=f;
+    host.corner=radius;
+    host.paintLog=[];
+    host.stroke=123;
+    const original={position:{},bounds:{},transform:{},opacity:{},cornerRadius:{},mask:{},borderColor:{}};
+    host.animations={...original};
+    f.prefs.mode='Transparent'; f.change();
+    assert.equal(host.fill,clear);
+    assert.equal(f.created,0);
+    assert.match(f.logs.at(-1),/native=1 rims=0 materials=0/);
+    const setter=f.hooks.get(host.type+':setBackgroundColor:');
+    const layout=f.hooks.get(host.type+':layoutSubviews');
+    for(let i=0;i<40;++i) {
+      const result=setter(host,c=>{host.setBackgroundColor_(c);return 43;},black);
+      assert.equal(result,43);
+      assert.equal(host.fill,clear);
+      layout(host,()=>{host.fill=black;host.box=[0,0,122+i,36+i];});
+      assert.equal(host.fill,clear);
+      setActivity(f,!!(i%2));
+      assert.equal(host.hidden,false);
+      assert.equal(host.interactive,true);
+      assert.deepEqual(host.children,[content]);
+    }
+    drain(f);
+    assert.equal(f.created,0);
+    assert.ok(host.paintLog.every(c=>c===clear));
+    assert.equal(host.width,2);
+    assert.equal(host.stroke,123);
+    assert.deepEqual(host.animations,original);
+    assert.equal(host.frame,undefined);
+    assert.equal(host.corner,radius);
+    f.toggle(false);
+    assert.equal(host.fill,black);
+  }
+});
+
+test('Glass Lite uses the system fill even with a system border or layer mask',()=>{
+  const f=fixture('Glass Lite',{rounded:true,borderWidth:3,prefs:{rim:'Tắt',tint:35}});
+  const {host}=f;
+  assert.equal(host.fill.a,0.35);
+  assert.equal(host.width,3);
+  assert.equal(f.created,0);
+  const shape={};
+  host.corner=0;
+  host.mask=()=>shape;
+  const layout=f.hooks.get(host.type+':layoutSubviews');
+  layout(host,()=>{host.fill=black;});
+  assert.equal(host.fill.a,0.35);
+  host.mask=()=>null;
+  layout(host,()=>{});
+  assert.equal(host.fill,clear);
+  host.corner=32;
+  layout(host,()=>{});
+  assert.equal(host.fill.a,0.35);
+  drain(f);
+  assert.equal(f.created,0);
+  assert.equal(host.width,3);
+  f.prefs.mode='Original'; f.change();
+  assert.equal(host.fill,black);
+});
+
+test('switching native and material styles never writes system black, even for one setter call',()=>{
+  const f=fixture('Transparent',{rounded:true,prefs:{rim:'Tắt',tint:50}});
+  const host=f.host;
+  host.paintLog=[];
+  for(let i=0;i<20;i++) {
+    for(const mode of ['Glass Lite','Liquid Glass','Transparent']) {
+      f.prefs.mode=mode; f.change();
+      assert.equal(host.children.length,mode==='Liquid Glass'?2:1);
+      assert.equal(host.children.at(-1),f.content);
+      if(mode==='Glass Lite') assert.equal(host.fill.a,0.5);
+      else assert.equal(host.fill,clear);
+      if(mode==='Liquid Glass') {
+        assert.equal(host.children[0].type,'UIVisualEffectView');
+        assert.equal(host.children[0].contentView().fill.a,0.5);
+      }
+    }
+  }
+  assert.equal(f.created,1);
+  assert.ok(host.paintLog.every(v=>v===clear || v.a===0.5));
+  f.toggle(false);
+  assert.equal(host.paintLog.at(-1),black);
+});
+
+test('rim selection is independent from direct paint and never changes player geometry',()=>{
+  const f=fixture('Glass Lite',{rounded:true,prefs:{rim:'Tắt',tint:60}});
+  const {host}=f, paint=host.fill;
+  host.paintLog=[];
+  for(const style of motionStyles) {
+    const rim=select(f,style);
+    assert.equal(rim.fill,clear);
+    assert.ok(animation(rim));
+    assert.equal(host.fill,paint);
+    select(f,'Tắt');
+    assert.equal(animation(rim),undefined);
+    assert.deepEqual(host.children,[f.content]);
+    assert.equal(host.fill,paint);
+  }
+  assert.equal(f.created,1);
+  assert.equal(host.paintLog.length,0);
+});
+
+test('a zero-sized pass, lost enumeration, retirement and reuse never put black back on the container',()=>{
+  const f=fixture('Transparent',{rounded:true,prefs:{rim:'Tắt'}});
+  const {host,win}=f;
+  host.paintLog=[];
+  host.box=[0,0,0,0];
+  setActivity(f,false);
+  drain(f);
+  assert.equal(host.fill,clear);
+  f.windows.length=0;
+  f.tick(40);
+  assert.equal(host.fill,clear);
+  win.hidden=true;
+  f.tick(20);
+  assert.equal(host.fill,clear);
+  host.box=[0,0,124,36];
+  win.hidden=false;
+  f.windows.push(win);
+  f.hooks.get(win.type+':setHidden:')(win,()=>{},false);
+  drain(f);
+  assert.equal(host.fill,clear);
+  assert.ok(!host.paintLog.includes(black));
+  assert.equal(f.created,0);
+  f.prefs.mode='Original'; f.change();
+  assert.equal(host.fill,black);
+});
+
+test('independent CALayer repaints recover on layout and while idle without rescanning for views',()=>{
+  const f=fixture('Original',{rounded:true,prefs:{rim:'Tắt'}});
+  const backing=new View('CALayer');
+  backing.fill=1;
+  const boundsAnimation={};
+  backing.animations.bounds=boundsAnimation;
+  f.host.layer=()=>backing;
+  f.prefs.mode='Transparent'; f.change();
+  const layout=f.hooks.get(f.host.type+':layoutSubviews');
+  layout(f.host,()=>{});
+  layout(f.host,()=>{backing.fill=1;});
+  assert.equal(backing.fill,2);
+  drain(f); f.tick(1);
+  const scans=f.win.scans;
+  backing.fill=1; f.tick(1);
+  assert.equal(backing.fill,2);
+  assert.equal(backing.animations.bounds,boundsAnimation);
+  assert.equal(f.win.scans,scans);
+  assert.equal(f.created,0);
+  f.toggle(false);
+  assert.equal(backing.fill,1);
 });

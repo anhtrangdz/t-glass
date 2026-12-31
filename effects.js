@@ -166,6 +166,7 @@ function renderBorder(rec, pause) {
     if (rec.direct) updateNative(rec);
     rec.minimal = hidden;
   }
+  if (!rec.overlay) return;
   if (!!rec.overlay.isHidden() !== hidden) rec.overlay.setHidden_(hidden);
   const expanded = rec.box[3] > 64;
   const ripple = edge.style === "Gợn sóng";

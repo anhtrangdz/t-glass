@@ -1,19 +1,22 @@
 {
   "id": "io.github.anhtrangdz.tglass",
   "name": "T-Glass",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Giảm nháy đen khi từ YouTube về Home. Áp dụng kính ngay khi khung nhạc xuất hiện, giữ cùng lớp viền khi Island đổi dạng. Cảm hứng từ mineland của Huy Nguyễn (34306).",
+  "description": "Chỉnh trực tiếp nền Dynamic Island, giữ chuyển động và trình phát của iOS. Transparent trong suốt hoàn toàn, Glass Lite chỉnh độ tối. Giữ 5 hiệu ứng viền. Tham khảo mineland của Huy Nguyễn (34306).",
   "prefs": [
     {
       "kind": "choice", "key": "mode", "title": "Nền Island",
       "options": ["Glass Lite", "Transparent", "Liquid Glass", "Original"],
-      "default": "Glass Lite"
+      "default": "Transparent"
     },
     {
-      "kind": "slider", "key": "tint", "title": "Độ tối nền (%)",
+      "kind": "note", "title": "Transparent luôn trong suốt. Chọn Glass Lite để chỉnh trực tiếp màu tối trên nền gốc. Liquid Glass tận dụng vật liệu kính UIKit."
+    },
+    {
+      "kind": "slider", "key": "tint", "title": "Độ tối kính (%)",
       "min": 0, "max": 80, "step": 5, "default": 25
     },
     {

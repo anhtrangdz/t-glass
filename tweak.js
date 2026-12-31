@@ -16,6 +16,7 @@ const nameOf = v => String(v.class());
 const same = (a, b) => a === b || !!(a && b && a.isEqual_(b));
 const records = [];
 const spare = {};
+const inactive = [];
 let enabled = true, lastReport = "", lastTree = "", busy = false;
 
 function report(text) {
@@ -32,19 +33,8 @@ function fits(rect) {
 function undo(record) {
   const v = record.view;
   if (record.kind === "glass") {
-    removeEdge(record);
-    if (record.direct) restoreNative(record);
-    record.overlay.removeFromSuperview();
-    if (record.minimal) record.overlay.setHidden_(false);
-    record.minimal = false;
-    record.win = record.media = null;
-    record.view = null;
-    record.geometry = null;
-    record.direct = false;
-    record.rounded = false;
-    record.original = record.applied = record.backing = record.tint = null;
-    // whenGone retains each registered view. Reuse detached views on mode changes.
-    if (!spare[record.mode]) spare[record.mode] = record;
+    releaseDecoration(record);
+    restoreNative(record);
   } else if (record.kind === "parent") {
     if (v.alpha() === 0) v.setAlpha_(record.alpha);
   } else if (record.kind === "shadow") {
@@ -64,9 +54,23 @@ function sweep(all) {
   for (let i = records.length - 1; i >= 0; i--) {
     const rec = records[i];
     if (all || !rec.live) {
-      if (!all && fading && stillLeaving(rec)) continue;
-      try { undo(rec); } catch (_) { log("[T-Glass] Could not restore " + rec.kind); }
+      if (!all && stillLeaving(rec)) continue;
+      try {
+        if (!all && rec.kind === "glass") {
+          // A retired player can be reused as the next idle Island. Don't
+          // put black back on it, even offscreen. Keep a bounded undo cache.
+          releaseDecoration(rec);
+          rec.media = rec.win = null;
+          inactive.push(rec);
+          if (inactive.length > 6) inactive.shift();
+        } else undo(rec);
+      } catch (_) { log("[T-Glass] Could not restore " + rec.kind); }
       records.splice(i, 1);
+    }
+  }
+  if (all) {
+    for (const rec of inactive.splice(0)) {
+      try { restoreNative(rec); } catch (_) {}
     }
   }
 }
@@ -142,8 +146,20 @@ function finishBlackFade(layer) {
 }
 
 function clearBackdrop(view) {
-  const direct = findRecord(view, "glass");
-  if (direct && direct.direct) {
+  let direct = findRecord(view, "glass");
+  if (!direct && inactive.length) {
+    const index = inactive.findIndex(r=>same(r.view,view));
+    if (index >= 0) {
+      direct = inactive.splice(index,1)[0];
+      direct.win = islandWindow(view);
+      direct.media = {};
+      direct.type = mode;
+      records.push(direct);
+    }
+  }
+  if (direct) {
+    // A zero-sized frame during a morph is still the original container.
+    direct.live = true;
     updateNative(direct);
     // A visibility flag belongs to this UIView, not to any of its children.
     try { clearOpaque(view); } catch (_) {}
@@ -187,32 +203,43 @@ function clearHostShadow(host) {
   } catch (_) { /* shadow controls are optional */ }
 }
 
-// A rounded host can supply the fill. Always animate our own rim so UIKit
-// can redraw or replace its layer without overwriting the selected effect.
-function useNative(host, mode) {
-  if (mode === "Liquid Glass") return null;
-  try {
-    const layer = host.layer();
-    if (!(layer.cornerRadius() > 0)) return null;
-    const width = layer.borderWidth();
-    if (!Number.isFinite(width) || width > 0) return null;
-    const original = host.backgroundColor();
-    if (original && !same(original, clear) && !blackBackdrop(original)) return null;
-    const fill = findRecord(host, "fill");
-    const backing = findRecord(layer, "layerFill");
-    if (fill) records.splice(records.indexOf(fill), 1);
-    if (backing) records.splice(records.indexOf(backing), 1);
-    return { direct: true, original: fill ? fill.color : original, backing: backing?.color };
-  } catch (_) { return null; }
+// The native container owns its paint for its entire lifetime. Snapshot it
+// just once, even when UIKit changes the radius, mask, material or border.
+function nativeIsland(host) {
+  const layer = host.layer();
+  const fill = findRecord(host, "fill");
+  const backing = findRecord(layer, "layerFill");
+  if (fill) records.splice(records.indexOf(fill), 1);
+  if (backing) records.splice(records.indexOf(backing), 1);
+  return { kind:"glass", view:host, original:fill ? fill.color : host.backgroundColor(),
+    backing:backing?.color, backingLayer:layer, overlay:null, applied:clear, direct:true };
 }
 
 function restoreNative(rec) {
   const layer = rec.view.layer();
   if (same(rec.view.backgroundColor(), rec.applied)) rec.view.setBackgroundColor_(rec.original);
-  if (rec.backing) {
+  if (rec.backing && same(layer,rec.backingLayer)) {
     const cg = layer.backgroundColor();
     if (!cg || same(Color.colorWithCGColor_(cg), rec.applied)) layer.setBackgroundColor_(rec.backing.CGColor());
   }
+}
+
+// Never use the rectangular area of an unmasked container as a tinted
+// background. Keep it clear until UIKit supplies its real shape again.
+function nativeLevel(rec, layer) {
+  const lite = mode === "Glass Lite" || (mode === "Liquid Glass" && rec.noGlass);
+  if (!lite || !tint || (edge.minimal && activity === false)) return 0;
+  if (layer.cornerRadius() > 0 || readUI(layer,"mask") || readUI(rec.view,"maskView")) return tint;
+  return 0;
+}
+
+function nativePaint(rec, layer) {
+  const level = nativeLevel(rec, layer);
+  if (rec.tint !== level) {
+    rec.tint = level;
+    rec.applied = level ? Color.colorWithWhite_alpha_(0, level / 100) : clear;
+  }
+  return rec.applied;
 }
 
 function updateNative(rec) {
@@ -221,23 +248,23 @@ function updateNative(rec) {
   const own = same(current, rec.applied);
   if (!own && current && !same(current, clear) && !blackBackdrop(current)) return;
   if (!own && blackBackdrop(current)) rec.original = current;
-  const level = edge.minimal && activity === false ? 0 : tint;
-  if (rec.tint !== level) {
-    rec.tint = level;
-    rec.applied = level ? Color.colorWithWhite_alpha_(0, level / 100) : clear;
-  }
+  const layer = view.layer();
+  nativePaint(rec, layer);
   if (!same(current, rec.applied)) {
     const prior = busy;
     busy = true;
     try { view.setBackgroundColor_(rec.applied); }
     finally { busy = prior; }
   }
-  const layer = view.layer();
   // Some transitions write to CALayer without changing UIView's cached color.
   // Do not let an opaque backing win while the selected tint stays unchanged.
   try {
     const cg = layer.backgroundColor();
-    if (cg && view !== layer) {
+    if (!same(rec.backingLayer,layer)) {
+      rec.backing = null;
+      rec.backingLayer = layer;
+    }
+    if (cg && !same(view,layer)) {
       const shown = Color.colorWithCGColor_(cg);
       if (blackBackdrop(shown) && !same(shown, rec.applied)) {
         if (!rec.backing) rec.backing = shown;
@@ -248,17 +275,22 @@ function updateNative(rec) {
   finishBlackFade(layer);
 }
 
-function newSurface(mode) {
-  let overlay = null, type = mode;
-  if (mode === "Liquid Glass") {
+// Optional decorations only. Neither the rim nor any fallback UIView is
+// allowed to provide the Island's fill. UIKit owns its geometry and motion.
+function newSurface(material) {
+  let overlay = null;
+  if (material) {
     try {
       const glass = cls("UIGlassEffect");
       const effect = glass && glass.effectWithStyle_(1); // UIGlassEffectStyleClear
       if (effect) overlay = cls("UIVisualEffectView").alloc().initWithEffect_(effect);
     } catch (_) {}
-    if (!overlay) type = "Glass Lite";
+    if (!overlay) return null;
   }
-  if (!overlay) overlay = cls("UIView").alloc().initWithFrame_([0, 0, 0, 0]);
+  if (!overlay) {
+    overlay = cls("UIView").alloc().initWithFrame_([0, 0, 0, 0]);
+    overlay.setBackgroundColor_(clear);
+  }
   overlay.setTag_(TAG);
   overlay.setUserInteractionEnabled_(false);
   overlay.setOpaque_(false);
@@ -268,7 +300,34 @@ function newSurface(mode) {
   overlay.setAutoresizingMask_(18);
   overlay.setClipsToBounds_(true);
   whenGone(overlay, "setHidden:", 1);
-  return { overlay, type, mode, kind: "glass" };
+  return overlay;
+}
+
+function releaseDecoration(rec) {
+  if (!rec.overlay) return;
+  removeEdge(rec);
+  const view = rec.overlay;
+  view.layer().setBorderWidth_(0);
+  view.removeFromSuperview();
+  if (view.isHidden()) view.setHidden_(false);
+  if (!spare[rec.decoration]) spare[rec.decoration] = view;
+  rec.overlay = rec.decoration = rec.geometry = rec.materialTint = null;
+}
+
+function decorate(rec, mode) {
+  let key = mode === "Liquid Glass" && !rec.noGlass ? "material" :
+    edge.style === "Tắt" ? null : "rim";
+  if (rec.overlay && rec.decoration !== key) releaseDecoration(rec);
+  if (key && !rec.overlay) {
+    rec.overlay = spare[key] || newSurface(key === "material");
+    delete spare[key];
+    if (!rec.overlay) {
+      rec.noGlass = true;
+      return decorate(rec,mode);
+    }
+    rec.decoration = key;
+  }
+  rec.type = mode === "Liquid Glass" && rec.noGlass ? "Glass Lite" : mode;
 }
 
 // The host can be rounded by a separate mask while its cornerConfiguration
@@ -294,6 +353,8 @@ function matchCorners(rec, radius, limit, changed) {
 }
 
 function fitSurface(rec, box) {
+  rec.box = box;
+  if (!rec.overlay) return;
   const glass = rec.overlay, host = rec.view;
   const cap = Math.min(box[2], box[3]) / 2;
   const corner = host.layer().cornerRadius();
@@ -307,60 +368,31 @@ function fitSurface(rec, box) {
     glass.setFrame_(box);
   matchCorners(rec, radius, limit, changed);
   rec.geometry = key;
-  rec.box = box;
 }
 
 function applyTint(rec, tint) {
-  if (rec.direct) { updateNative(rec); return; }
-  if (rec.tint === tint) return;
-  const surface = rec.type === "Liquid Glass" ? rec.overlay.contentView() : rec.overlay;
+  updateNative(rec);
+  if (rec.decoration !== "material" || rec.materialTint === tint) return;
+  const surface = rec.overlay.contentView();
   surface.setBackgroundColor_(tint ? Color.colorWithWhite_alpha_(0, tint / 100) : clear);
   readUI(surface, "setNeedsDisplay");
-  rec.tint = tint;
+  rec.materialTint = tint;
 }
 
 function addGlass(host, box, mode, tint, win, media) {
   let rec = findRecord(host, "glass");
-  if (rec && rec.direct && mode !== "Liquid Glass") rec.mode = rec.type = mode;
-  if (rec && rec.mode !== mode) {
-    const native = rec.direct;
-    undo(rec);
-    records.splice(records.indexOf(rec), 1);
-    if (native) clearBackdrop(host);
-    rec = null;
-  }
   if (!rec) {
-    rec = spare[mode] || newSurface(mode);
-    delete spare[mode];
-    rec.view = host;
+    rec = nativeIsland(host);
     records.push(rec);
   }
+  if (rec.mode !== mode) rec.noGlass = false;
+  rec.mode = mode;
   rec.live = true;
   rec.win = win;
   rec.media = media;
+  decorate(rec,mode);
   const glass = rec.overlay;
-  const rounded = host.layer().cornerRadius() > 0;
-  // A host can briefly report radius zero between two rounded states.
-  // Transfer the tint in place. Undo would restore the original black fill,
-  // detach the rim and restart its animation on each change.
-  if (rec.direct && !rounded) {
-    rec.direct = false;
-    rememberFill(host, rec.original);
-    if (rec.backing && !findRecord(host.layer(), "layerFill"))
-      records.push({ kind:"layerFill", view:host.layer(), color:rec.backing, owner:host, live:true });
-    if (same(host.backgroundColor(), rec.applied)) host.setBackgroundColor_(clear);
-    rec.tint = null;
-    clearBackdrop(host);
-  } else if (!rec.direct && rounded && !rec.rounded && mode !== "Liquid Glass") {
-    const native = useNative(host, mode);
-    if (native) {
-      Object.assign(rec, native);
-      rec.tint = null;
-      glass.setBackgroundColor_(clear);
-    }
-  }
-  rec.rounded = rounded;
-  if (!same(glass.superview(), host)) {
+  if (glass && !same(glass.superview(), host)) {
     rec.geometry = null;
     removeEdge(rec);
     host.insertSubview_atIndex_(glass, 0);
@@ -675,7 +707,7 @@ function active() {
 function stillLeaving(rec) {
   try {
     if (!rec.win && !rec.owner && !rec.view.respondsToSelector_("window")) return false;
-    const win = rec.win || islandWindow(rec.owner || rec.view);
+    const win = islandWindow(rec.owner || rec.view);
     return !!win && !win.isHidden() && !windows.some(w => same(w, win));
   } catch (_) { return false; }
 }
@@ -720,7 +752,7 @@ function prepareIsland(host, box, win) {
   if (!cachedFills.some(v => same(v, host))) cachedFills.push(host);
 }
 
-function refresh(discover = false, hint = null, editing = false) {
+function refresh(discover = false, hint = null) {
   if (busy) return;
   busy = true;
   try {
@@ -733,9 +765,13 @@ function refresh(discover = false, hint = null, editing = false) {
     }
     if (discover || !windows.length) {
       const found = views(WINDOW) || [];
-      // A transient empty list during a preference change should not remove
-      // a still-attached surface. Normal discovery can release it later.
-      if (found.length || !(editing || fading) || !attached()) windows = found;
+      // The previous window may remain visible through several missed
+      // enumerations. Keep updating its real paint until it leaves the screen.
+      windows = found.slice();
+      for (const r of records) {
+        if (r.kind !== "glass" || !stillLeaving(r)) continue;
+        if (same(islandWindow(r.view),r.win)) windows.push(r.win);
+      }
     }
     // A newly attached aperture can be ahead of the system window list.
     if (hint && !hint.isHidden() && !windows.some(w => same(w, hint))) windows = windows.concat([hint]);
@@ -765,8 +801,7 @@ function refresh(discover = false, hint = null, editing = false) {
     }
     cachedFills = fills;
     for (const h of hosts) addGlass(h.view, h.box, mode, tint, h.win, h.media);
-    // Both windows may still be composited. Do not paint the outgoing
-    // plate black again while it is fading away underneath the new one.
+    // Keep both windows intact for as long as they are being composited.
     if (!switching) sweep(false);
     paintEdges();
     const current = records.filter(r => r.live);
@@ -775,9 +810,12 @@ function refresh(discover = false, hint = null, editing = false) {
     const shadows = current.filter(r => r.kind === "shadow").length;
     const count = parents + current.filter(r => r.kind === "hidden" || r.kind === "fill").length;
     const native = current.filter(r => r.kind === "glass" && r.direct).length;
+    const rims = current.filter(r => r.decoration === "rim").length;
+    const materials = current.filter(r => r.decoration === "material").length;
     report((glass ? glass.type : mode) + " | windows=" + windows.length +
       " hosts=" + hosts.length + " backgrounds=" + count + " waveViews=" + waveViews +
-      " native=" + native + " parents=" + parents + " shadows=" + shadows +
+      " native=" + native + " rims=" + rims + " materials=" + materials +
+      " parents=" + parents + " shadows=" + shadows +
       (count || native ? "" : " | no background matched"));
     const layout = tree.join(" / ");
     if (diagnostic && layout !== lastTree) {
@@ -785,10 +823,10 @@ function refresh(discover = false, hint = null, editing = false) {
     }
     lastTree = layout;
   } catch (error) {
-    sweep(true);
-    cachedFills = [];
-    windows = [];
-    report("Reverted: " + String(error).slice(0, 160));
+    // A transient read error must not restore every native black background.
+    // Preserve the last good frame and retry discovery on the next tick.
+    verifyEdit = true;
+    report("Retrying: " + String(error).slice(0, 160));
   } finally { busy = false; }
 }
 
@@ -797,7 +835,7 @@ function attached() {
     let found = false;
     for (const r of records) {
       if (!r.live || r.kind !== "glass") continue;
-      if (!same(islandWindow(r.view), r.win) || !same(r.overlay.superview(), r.view)) return false;
+      if (!same(islandWindow(r.view), r.win) || (r.overlay && !same(r.overlay.superview(), r.view))) return false;
       if (!r.win.isHidden() && !r.view.isHidden()) found = true;
     }
     return found;
@@ -870,7 +908,7 @@ function configure(force = false, poll = false) {
   diagnostic = debug;
   borderTimer();
   if (diagnostic) log("[T-Glass] " + (poll ? "sync " : "prefs ") + mode + " / " + edge.style + " / " + edge.color);
-  refresh(true, hint, !force);
+  refresh(true, hint);
   verifyEdit = !force && active();
   if (verifyEdit) waitForSurface();
   return true;
@@ -943,15 +981,16 @@ function layoutChanged(view) {
   if (view) source = view;
   // A container can attach with empty bounds. Its first usable layout
   // must not wait behind the outgoing window's queued resize.
-  if (view && (!queued || switching || fading) && nameOf(view) === CONTAINER) {
+  if (view && nameOf(view) === CONTAINER) {
     const ring = findRecord(view, "glass");
-    if (!ring || (!queued && !same(ring.overlay.superview(), view))) {
+    if (!ring || (!queued && ring.overlay && !same(ring.overlay.superview(), view))) {
       const win = islandWindow(view);
       if (win && fits(view.bounds())) handoff(win, "container");
-    } else if (queued && Date.now() - (ring.checkedAt || 0) >= 32) {
-      ring.checkedAt = Date.now();
+    } else if (queued && islandWindow(view)) {
+      // A layer-only repaint does not go through setBackgroundColor:.
+      // Repair the host on this layout without walking the player tree.
       busy = true;
-      try { clearBackdrop(view); clearHostShadow(view); }
+      try { updateNative(ring); }
       finally { busy = false; }
     }
   }
@@ -1109,7 +1148,7 @@ for (const type of [CONTAINER, CONTENT]) {
         }
       } catch (_) {}
       if (!suppress) return orig();
-      const replacement = direct ? direct.applied : clear;
+      const replacement = direct ? nativePaint(direct,view.layer()) : clear;
       const result = orig(replacement);
       try {
         busy = true;
@@ -1122,8 +1161,8 @@ for (const type of [CONTAINER, CONTENT]) {
   } catch (_) {}
 }
 // A missed preference event or a suspended one-shot callback must not
-// leave an edit waiting for the next gesture. Check local values only on
-// normal ticks. Keep full discovery at the previous 20-second interval.
+// leave an edit waiting for the next gesture. Most ticks only need the
+// saved preferences and the identified, visible native containers.
 let ticks = 0;
 every(1, () => {
   if (!enabled || busy) return;
@@ -1150,7 +1189,18 @@ every(1, () => {
     // One check after an edit for a surface replaced just after onPrefs.
     verifyEdit = false;
     retryEdit = null;
-    refresh(true, arriving, true);
+    refresh(true, arriving);
   } else if (ticks % 20 === 0) refresh(true);
   else if (!followsLayout && ticks % 2 === 0) refresh();
+  else {
+    busy = true;
+    try {
+      for (const r of records) {
+        if (!r.live || r.kind !== "glass" || !r.win || r.win.isHidden() || r.view.isHidden()) continue;
+        if (same(islandWindow(r.view),r.win)) updateNative(r);
+        else verifyEdit = true;
+      }
+    } catch (_) { verifyEdit = true; }
+    finally { busy = false; }
+  }
 });
