@@ -4,13 +4,13 @@
     {
       "id": "io.github.anhtrangdz.tglass",
       "name": "T-Glass",
-      "version": "0.6.2",
+      "version": "0.7.0",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Xử lý thêm vệt xám khi chuyển ứng dụng và nền đèn pin nhận diện được trên Island. Giữ chuyển động iOS và 5 hiệu ứng viền. Tham khảo Mineland của Huy Nguyễn (34306).",
-      "file": "packages/io.github.anhtrangdz.tglass-0.6.2.json",
-      "sha256": "76dec14f276dd9b680e761d042cd6437c3d317d8c31ce7ffda0ef6db900d66a3"
+      "description": "Original giữ nền iOS và cho phép bật viền tĩnh hoặc 5 hiệu ứng trực tiếp trên khung bo tròn gốc. Chọn viền Tắt để trở về giao diện gốc. Tham khảo Mineland của Huy Nguyễn (34306).",
+      "file": "packages/io.github.anhtrangdz.tglass-0.7.0.json",
+      "sha256": "14b3be1006f7eab400523ffce547100b7de5a9f33ef52471d61aabc2e9a56845"
     }
   ]
 }

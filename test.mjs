@@ -543,6 +543,7 @@ test('polling fallback recovers when layout events are unavailable', () => {
   for (let i = 1; i < 10; i++) f.tick();
   assert.equal(f.searches, 2);
   f.prefs.mode = 'Original';
+  f.prefs.rim = 'Tắt';
   f.change();
   f.tick();
   assert.equal(f.searches, 2);
@@ -570,6 +571,7 @@ test('mode change during animation cancels both pending and trailing passes', ()
   f.queue.shift().fn();
   layout(f.host, () => {});
   f.prefs.mode = 'Original';
+  f.prefs.rim = 'Tắt';
   f.change();
   const before = f.win.scans;
   f.queue.shift().fn();
@@ -1218,6 +1220,9 @@ test('native background and all five effects survive rapid player and idle trans
   f.change();
   assert.equal(host.fill, black);
   assert.equal(content.fill, black);
+  assert.equal(host.width, 1);
+  assert.equal(animation(host).key,'borderWidth');
+  select(f,'Tắt');
   assert.equal(host.width, 0);
 });
 
@@ -2293,4 +2298,172 @@ test('a gray fade does not cancel a grouped animation or change non-background k
   setActivity(f,true);
   assert.equal(layer.animations.backgroundColor,group);
   assert.deepEqual(Object.keys(layer.animations),['backgroundColor','bounds','other']);
+});
+
+test('Original renders static and all five effects directly on the system shape with no glass',()=>{
+  const f=fixture('Original',{rounded:true,prefs:{rim:'Tắt'}});
+  const {host,content,gain}=f;
+  const baseline=host.animations.position={};
+  host.paintLog=[]; content.paintLog=[];
+  content.fill=black; host.width=1.5;host.stroke=1;
+  const {bg,vc}=controllerBackground(f);
+  const torch=flashlightFixture(f);
+  for(const style of ['Tĩnh',...motionStyles]) {
+    select(f,style,{accent:'Red',strength:60,line:2,tint:80});
+    assert.equal(host.width,2);
+    assert.deepEqual(host.stroke,[1,66/255,65/255,.6]);
+    assert.equal(!!animation(host),style!=='Tĩnh');
+    for (const playing of [true,false]) {
+      setActivity(f,playing,()=>{},vc); drain(f);
+      assert.equal(host.fill,black);
+      assert.equal(content.fill,black);
+      assert.equal(host.opaque,true);
+      assert.equal(gain.hidden,false);
+      assert.equal(bg.alpha(),1);
+      assert.equal(torch.bg.fill,black);
+      assert.equal(host.animations.position,baseline);
+      assert.equal(host.children.length,1);
+      assert.equal(host.layers.length,0);
+    }
+  }
+  select(f,'Tắt'); f.tick(25);
+  assert.equal(host.width,1.5);
+  assert.equal(host.stroke,1);
+  assert.equal(animation(host),undefined);
+  assert.deepEqual(host.paintLog,[]);
+  assert.deepEqual(content.paintLog,[]);
+  assert.equal(f.created,0);
+});
+
+test('switching to Original removes every decoration and resets the background before applying a rim',()=>{
+  for(const mode of ['Transparent','Liquid Glass','Glass Lite']) {
+    const f=fixture(mode,{rounded:true,prefs:{rim:'RGB',line:2}});
+    const overlay=f.host.children[0];
+    setActivity(f,true);
+    f.prefs.mode='Original';f.change();drain(f);
+    assert.equal(overlay.parent,null);
+    assert.equal(animation(overlay),undefined);
+    assert.equal(f.host.fill,black);
+    assert.equal(f.gain.hidden,false);
+    assert.equal(f.host.width,2);
+    assert.equal(animation(f.host).key,'borderColor');
+    assert.deepEqual(f.host.children,[f.content]);
+    f.prefs.mode=mode; f.change();
+    assert.equal(f.host.width,0);
+    assert.equal(animation(f.host),undefined);
+    assert.equal(f.host.children.length,2);
+    assert.equal(f.gain.hidden,true);
+  }
+});
+
+test('Original can hide only its own rim while empty, then recover on a replacement Island',()=>{
+  const f=fixture('Original',{rounded:true,prefs:{rim:'RGB',minimal:true}});
+  setActivity(f,false); drain(f);
+  assert.equal(f.host.width,0);
+  assert.equal(f.host.hidden,false);
+  assert.equal(f.host.fill,black);
+  setActivity(f,true); drain(f);
+  assert.equal(f.host.width,1);
+  const host=new View(f.host.type);
+  host.corner=19;host.fill=black;
+  const win=new View(f.win.type,[host]);
+  f.win.hidden=true;
+  f.windows.splice(0,1,win);
+  f.hooks.get(win.type+':setHidden:')(win,()=>{},false);
+  assert.equal(host.width,1);
+  assert.equal(host.fill,black);
+  drain(f);
+  assert.equal(animation(f.host),undefined);
+  assert.equal(f.host.width,0);
+  f.toggle(false);drain(f);
+  assert.equal(host.width,0);
+  assert.equal(animation(host),undefined);
+  assert.equal(f.created,0);
+});
+
+test('Original passes background setters, visibility and the flashlight through even on queued frames',()=>{
+  const f=fixture('Original',{rounded:true,prefs:{rim:'RGB'}});
+  const {host,gain,content}=f, {root,bg}=flashlightFixture(f);
+  const setter=f.hooks.get(host.type+':setBackgroundColor:');
+  const show=f.hooks.get(gain.type+':setHidden:');
+  const layout=f.hooks.get(host.type+':layoutSubviews');
+  const ash=neutral('UIExtendedGrayColorSpace 0.25 1');
+  f.hooks.get(content.type+':didAddSubview:')(content,()=>{},root);
+  f.hooks.get(host.type+':didMoveToWindow')(host,()=>{});
+  f.hooks.get(gain.type+':didMoveToWindow')(gain,()=>{});
+  f.hooks.get(gain.type+':setFrame:')(gain,()=>{});
+  for(let i=0;i<40;i++){
+    layout(host,()=>{
+      setter(host,(value=ash)=>host.setBackgroundColor_(value),ash);
+      show(gain,(value=false)=>gain.setHidden_(value),false);
+    });
+    assert.equal(host.fill,ash);
+    assert.equal(gain.hidden,false);
+    assert.equal(host.width,1);
+  }
+  drain(f); f.tick(20);
+  assert.equal(root.fill,black);
+  assert.equal(bg.fill,black);
+  assert.equal(host.fill,ash);
+  assert.equal(host.opaque,true);
+  assert.equal(f.created,0);
+});
+
+test('Original follows a rounded inner layer and never paints a square border on a flat host',()=>{
+  const f=fixture('Original',{prefs:{rim:'Tĩnh'}});
+  const {host,content}=f;
+  assert.equal(host.borderWidth(),0);
+  content.corner=18;
+  f.layout=()=>f.hooks.get(host.type+':layoutSubviews')(host,()=>{});
+  f.layout(); drain(f);
+  assert.equal(content.borderWidth(),1);
+  assert.equal(host.corner,0);
+  content.box=[0,0,22,22]; f.layout(); drain(f);
+  assert.equal(content.borderWidth(),0);
+  assert.equal(host.borderWidth(),0);
+  host.corner=18; f.layout(); drain(f);
+  assert.equal(host.width,1);
+  f.toggle(false);
+  assert.equal(host.borderWidth(),0);
+  assert.equal(f.created,0);
+});
+
+test('Original sliders, missed preferences and fallback are independent of glass settings',()=>{
+  const f=fixture('Original',{rounded:true,noAnimation:true,prefs:{rim:'Tắt'}});
+  f.prefs.rim='RGB';f.tick(1);
+  assert.equal(f.host.width,1);
+  const count=f.searches;
+  for(let i=0;i<25;i++) {
+    f.prefs.line=i%2?1:2;
+    f.prefs.tint=i*3; f.change();
+    assert.equal(f.host.width,f.prefs.line);
+    assert.equal(f.host.fill,black);
+  }
+  assert.equal(f.searches,count);
+  f.prefs.rim='Tắt';f.change();drain(f);
+  assert.equal(f.host.width,0);
+  assert.equal(f.host.stroke,null);
+  assert.equal(f.timers.size,1);
+  assert.equal(f.created,0);
+});
+
+test('Original restores a replaced layer and repairs a static border color without scanning',()=>{
+  const f=fixture('Original',{rounded:true,prefs:{rim:'Tĩnh',accent:'Mint',line:2}});
+  const {host,win}=f;
+  const before=win.scans;
+  host.stroke=1; f.tick(1);
+  assert.deepEqual(host.stroke,[60/255,247/255,175/255,.85]);
+  assert.equal(win.scans,before);
+  const layer=new View('CALayer');
+  layer.corner=20; layer.width=0.5; layer.stroke=1;
+  host.layer=()=>layer;
+  f.tick(1);
+  assert.equal(host.width,0);
+  assert.equal(host.stroke,null);
+  assert.equal(layer.width,2);
+  assert.equal(layer.corner,20);
+  f.toggle(false);
+  assert.equal(layer.width,0.5);
+  assert.equal(layer.stroke,1);
+  assert.equal(f.created,0);
 });

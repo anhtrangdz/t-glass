@@ -147,7 +147,7 @@ function runFallback() {
   after(0.125, () => {
     if (fallbackTicket !== ticket || generation !== ticket.generation) return;
     fallbackTicket = null;
-    if (!enabled || mode === "Original") return;
+    if (!islandEnabled()) return;
     if (!busy) {
       const now = Date.now();
       for (const r of records) {
@@ -160,14 +160,52 @@ function runFallback() {
   });
 }
 
+// Original borrows only a border on a layer that iOS already rounds.
+// Keep the original CGColor alive as a UIColor through layer replacement.
+function restoreRim(rec) {
+  removeEdge(rec);
+  const saved = rec.systemRim;
+  if (!saved) return;
+  rec.systemRim = null;
+  saved.layer.setBorderColor_(saved.color ? saved.color.CGColor() : null);
+  saved.layer.setBorderWidth_(saved.width);
+}
+
+function nativeRimLayer(rec) {
+  const host = rec.view, layer = host.layer();
+  if (layer.cornerRadius()>0) return layer;
+  // Some builds round the native content or its background instead.
+  for (const v of host.subviews() || []) {
+    const name=nameOf(v);
+    if ((name!==CONTENT && !/^_?SBSystemAperture(?:Container)?BackgroundView$/.test(name)) || v.isHidden()) continue;
+    const inner=v.layer();
+    if (inner.cornerRadius()<=0) continue;
+    const frame=v.convertRect_toView_(v.bounds(),host);
+    if (frame.every((n,i)=>Math.abs(n-rec.box[i])<=1)) return inner;
+  }
+  return null;
+}
+
 function renderBorder(rec, pause) {
   const hidden = edge.minimal && activity === false;
   if (!!rec.minimal !== hidden) {
     if (rec.direct) updateNative(rec);
     rec.minimal = hidden;
   }
-  if (!rec.overlay) return;
-  if (!!rec.overlay.isHidden() !== hidden) rec.overlay.setHidden_(hidden);
+  let layer;
+  if (rec.originalRim) {
+    layer=hidden || edge.style==="Tắt" ? null : nativeRimLayer(rec);
+    if (rec.systemRim && !same(rec.systemRim.layer,layer)) restoreRim(rec);
+    if (!layer) return;
+    if (!rec.systemRim) {
+      const cg=layer.borderColor();
+      rec.systemRim={layer,width:layer.borderWidth(),color:cg ? Color.colorWithCGColor_(cg) : null};
+    }
+  } else {
+    if (!rec.overlay) return;
+    if (!!rec.overlay.isHidden() !== hidden) rec.overlay.setHidden_(hidden);
+    layer=rec.overlay.layer();
+  }
   const expanded = rec.box[3] > 64;
   const ripple = edge.style === "Gợn sóng";
   const moving = !pause && !hidden && !["Tắt", "Tĩnh"].includes(edge.style) &&
@@ -176,10 +214,12 @@ function renderBorder(rec, pause) {
   const key = [edge.style, edge.width, edge.color, edge.alpha, edge.seconds, moving,
     hidden, ripple && expanded].join("|");
   const old = rec.fx;
-  const layer = rec.overlay.layer();
   if (old && key === old.key && same(music, old.music) && same(layer, old.layer)) {
     // UIKit may have reset a surface without changing our preference key.
-    if (!old.fallback && (layer.borderWidth() !== old.width || !layer.borderColor())) {
+    const current=layer.borderColor();
+    const reset=rec.originalRim && current && !old.fallback &&
+      !same(Color.colorWithCGColor_(current),old.color);
+    if (!old.fallback && (layer.borderWidth() !== old.width || !current || reset)) {
       layer.setBorderColor_(old.color.CGColor());
       layer.setBorderWidth_(old.width);
       readUI(rec.overlay, "setNeedsDisplay");
@@ -255,7 +295,7 @@ function editBorder(next) {
 }
 
 function borderTimer() {
-  const active = enabled && mode !== "Original" && edge.style !== "Tắt" &&
+  const active = enabled && edge.style !== "Tắt" &&
     (edge.style !== "Tĩnh" || edge.color === "Music Tint");
   if (!active) {
     if (cancelStatus) cancelStatus();
@@ -263,6 +303,6 @@ function borderTimer() {
     return;
   }
   if (!cancelStatus) cancelStatus = every(4, () => {
-    if (!busy && enabled && mode !== "Original") paintEdges();
+    if (!busy && islandEnabled()) paintEdges();
   });
 }

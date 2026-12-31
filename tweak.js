@@ -33,6 +33,7 @@ function fits(rect) {
 function undo(record) {
   const v = record.view;
   if (record.kind === "glass") {
+    if (record.originalRim) { restoreRim(record); return; }
     releaseDecoration(record);
     restoreNative(record);
   } else if (record.kind === "parent") {
@@ -56,7 +57,7 @@ function sweep(all) {
     if (all || !rec.live) {
       if (!all && stillLeaving(rec)) continue;
       try {
-        if (!all && rec.kind === "glass") {
+        if (!all && rec.kind === "glass" && !rec.originalRim) {
           // A retired player can be reused as the next idle Island. Don't
           // put black back on it, even offscreen. Keep a bounded undo cache.
           releaseDecoration(rec);
@@ -398,6 +399,7 @@ function fitSurface(rec, box) {
 }
 
 function applyTint(rec, tint) {
+  if (rec.originalRim) return;
   updateNative(rec);
   if (rec.decoration !== "material" || rec.materialTint === tint) return;
   const surface = rec.overlay.contentView();
@@ -409,7 +411,7 @@ function applyTint(rec, tint) {
 function addGlass(host, box, mode, tint, win, media) {
   let rec = findRecord(host, "glass");
   if (!rec) {
-    rec = nativeIsland(host);
+    rec = mode==="Original" ? {kind:"glass",view:host,originalRim:true,type:mode} : nativeIsland(host);
     records.push(rec);
   }
   if (rec.mode !== mode) rec.noGlass = false;
@@ -417,6 +419,7 @@ function addGlass(host, box, mode, tint, win, media) {
   rec.live = true;
   rec.win = win;
   rec.media = media;
+  if (rec.originalRim) { rec.box=box; return; }
   decorate(rec,mode);
   const glass = rec.overlay;
   if (glass && !same(glass.superview(), host)) {
@@ -652,7 +655,9 @@ function torchAttached(parent,child) {
   layoutChanged(parent);
 }
 function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null) {
-  const parents = backgroundParents(win, sender);
+  const original = mode==="Original";
+  const parents = original ? [] : backgroundParents(win, sender);
+  if (original) fixWave=false;
   const hosts = [], fills = [], decorations = [], groups = [], lines = [], waves = [];
   const plates = [], waveRoots = [], torches = [];
   const wantsMedia = !backgroundOnly && edge.style !== "Tắt" && edge.color === "Music Tint";
@@ -665,7 +670,7 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
     lines.push(depth + ":" + name + " " + Math.round(rect[2]) + "x" + Math.round(rect[3]));
   }
   function observe(v, name) {
-    if (fixTorch && torchRoot(v,name)) {
+    if (!original && fixTorch && torchRoot(v,name)) {
       try { torchBackings(v,torches); } catch (_) { /* optional activity layout */ }
       return true;
     }
@@ -679,6 +684,7 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
     return true;
   }
   function media(root, depth) {
+    if (original && !wantsMedia) return;
     if (depth > 8 || mediaBudget <= 0 || (!fixWave && (backgroundOnly || !fixTorch) && !diagnostic && !wantsMedia)) return;
     for (const v of root.subviews() || []) {
       if (--mediaBudget < 0) return;
@@ -696,7 +702,7 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
     const name = nameOf(view);
     if ((name === "UIVisualEffectView" || name === "UIView") && view.tag() === TAG) {
       // A prior jinsb session may have left a hidden effect behind.
-      if (view.isHidden() && !records.some(r => same(r.overlay, view))) view.removeFromSuperview();
+      if ((original || view.isHidden()) && !records.some(r => same(r.overlay, view))) view.removeFromSuperview();
       return true;
     }
     trace(depth, name, view);
@@ -715,8 +721,18 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
         context = {};
         hosts.push({ view, box, win, media: context });
       }
-      fills.push(view);
+      if (!original) fills.push(view);
       if (content) { media(view, 0); return false; }
+    }
+    if (original) {
+      // Discovery only: avoid collecting or muting any system background,
+      // waveform, flashlight, shadow or material.
+      for (const child of view.subviews() || []) {
+        if (budget<=0) break;
+        visit(child,depth+1,false,false,false);
+      }
+      context=prior;
+      return false;
     }
     const known = namedDecor.test(name);
     const parent = parents.some(p => same(p, view)) ||
@@ -826,8 +842,12 @@ let generation = 0, queued = false, dirty = false, source = null;
 let rediscover = false, switching = false, arriving = null, cachedFills = [];
 let fading = null, queuedAt = 0, layoutTicket = 0, dragAt = 0;
 
+function islandEnabled() {
+  return enabled && (mode!=="Original" || edge.style!=="Tắt");
+}
+
 function active() {
-  return !busy && enabled && mode !== "Original";
+  return !busy && islandEnabled();
 }
 
 // A window that vanished from discovery can still be onscreen. Do not put
@@ -862,6 +882,7 @@ function finishHandoff() {
 }
 
 function applyBackgrounds(result) {
+  if (mode==="Original") return;
   for (const t of result.torches) {
     try { repairTorch(t); } catch (_) { /* a detached accessory must not abort the Island */ }
   }
@@ -890,7 +911,7 @@ function refresh(discover = false, hint = null) {
   if (busy) return;
   busy = true;
   try {
-    if (!enabled || mode === "Original") {
+    if (!islandEnabled()) {
       sweep(true);
       cachedTorches = [];
       cachedFills = [];
@@ -947,7 +968,7 @@ function refresh(discover = false, hint = null) {
     const shadows = current.filter(r => r.kind === "shadow").length;
     const count = parents + current.filter(r => r.kind === "hidden" || r.kind === "fill").length;
     const native = current.filter(r => r.kind === "glass" && r.direct).length;
-    const rims = current.filter(r => r.decoration === "rim").length;
+    const rims = current.filter(r => r.decoration === "rim" || r.systemRim).length;
     const materials = current.filter(r => r.decoration === "material").length;
     report((glass ? glass.type : mode) + " | windows=" + windows.length +
       " hosts=" + hosts.length + " backgrounds=" + count + " waveViews=" + waveViews +
@@ -1012,7 +1033,9 @@ function configure(force = false, poll = false) {
   if (poll && signature === savedSettings) return false;
   const {wave, deep, debug, edge: nextEdge} = next;
   if (debug && !diagnostic) lastReport = lastTree = "";
-  const rebuild = force || !enabled || next.mode !== mode || mode === "Original";
+  const switchNative = (mode==="Original") !== (next.mode==="Original");
+  const rebuild = force || !enabled || next.mode !== mode ||
+    (mode==="Original" && (edge.style==="Tắt" || nextEdge.style==="Tắt"));
   const choice = rebuild || wave !== fixWave || deep !== deepWave || next.torch !== fixTorch || debug !== diagnostic ||
     edge.style !== nextEdge.style || edge.color !== nextEdge.color || edge.minimal !== nextEdge.minimal;
   const changed = JSON.stringify(edge) !== JSON.stringify(nextEdge);
@@ -1032,10 +1055,19 @@ function configure(force = false, poll = false) {
   const hint = arriving;
   if (rebuild) {
     generation++;
+    fallbackTicket=null;
+    layoutTicket++;
     retryEdit = null;
     fading = null;
     queued = dirty = rediscover = switching = false;
     source = arriving = null;
+  }
+  // Restore every old paint/edge before crossing the native-mode boundary.
+  // No stale timer can repaint the previous style after this point.
+  if (switchNative) {
+    busy=true;
+    try { sweep(true); cachedFills=[]; cachedTorches=[]; }
+    finally { busy=false; }
   }
   drag = null;
   mode = next.mode;
@@ -1097,6 +1129,7 @@ function repairUnderlay(win, except) {
 }
 
 function repairKnown() {
+  if (mode==="Original") return;
   busy = true;
   try {
     repairUnderlay(null,null);
@@ -1129,8 +1162,8 @@ function handoff(win, reason, sender = null) {
   const fresh = win && !same(arriving, win) && !windows.some(w => same(w, win));
   if (fresh) arriving = win;
   const content = reason === "player" || reason === "idle";
-  if (content || fresh || reason === "appear" || reason === "visible" ||
-      (reason === "container" && !fading)) fading = {};
+  if (mode!=="Original" && (content || fresh || reason === "appear" || reason === "visible" ||
+      (reason === "container" && !fading))) fading = {};
   if (content || fresh || !win) rediscover = true;
   if (!switching || content || fresh || sender || reason === "container" ||
       reason === "visible" || reason === "plate") {
@@ -1163,7 +1196,7 @@ function layoutChanged(view) {
     if (!ring || (!queued && ring.overlay && !same(ring.overlay.superview(), view))) {
       const win = islandWindow(view);
       if (win && fits(view.bounds())) handoff(win, "container");
-    } else if (queued && islandWindow(view)) {
+    } else if (!ring.originalRim && queued && islandWindow(view)) {
       // A layer-only repaint does not go through setBackgroundColor:.
       // Repair the host on this layout without walking the player tree.
       busy = true;
@@ -1255,7 +1288,7 @@ const followsLayout = watch(CONTAINER, "layoutSubviews", layoutChanged);
 // backgrounds before presentation; UIKit can then replace them inside orig,
 // so the normal post-appearance pass still runs.
 function beforeShow(win, sender) {
-  if (!win || nameOf(win)!==WINDOW) return;
+  if (mode==="Original" || !win || nameOf(win)!==WINDOW) return;
   busy=true;
   try { applyBackgrounds(inspect(win,false,false,true,sender)); }
   finally { busy=false; }
@@ -1295,10 +1328,12 @@ for (const type of backdropTypes) {
   // A gain map can be reused without another window or visibility event.
   // Keep the native view attached so its geometry and undo state survive.
   if (/GainMapView$/.test(type)) watch(type,"setFrame:",view=>{
+    if (mode==="Original") return;
     if (view.isHidden() || nameOf(view)!==type || !islandWindow(view)) return;
     if (!(view.subviews() || []).length) hideDecoration(view);
   });
   watch(type, "didMoveToWindow", view => {
+    if (mode==="Original") return;
     const win = islandWindow(view);
     if (!win) return;
     if (type === nameOf(view) && !(view.subviews() || []).length) hideDecoration(view);
@@ -1307,7 +1342,7 @@ for (const type of backdropTypes) {
   try {
     if (cls(type)) hook(type, "setHidden:", (view, orig, hide) => {
       let suppress = false;
-      if (!hide && active()) try {
+      if (!hide && active() && mode!=="Original") try {
         if (type === nameOf(view) && islandWindow(view) && !(view.subviews() || []).length) {
           rememberHidden(view);
           suppress = true;
@@ -1323,10 +1358,13 @@ for (const type of backdropTypes) {
 }
 
 for (const type of [CONTAINER, CONTENT]) {
-  watch(type,"didAddSubview:",torchAttached);
+  watch(type,"didAddSubview:",(parent,child)=>{
+    if (mode!=="Original") torchAttached(parent,child);
+  });
   watch(type, "didMoveToWindow", view => {
     const win = islandWindow(view);
     if (!win) { layoutChanged(null); return; }
+    if (mode==="Original") { handoff(win,"container"); return; }
     busy = true;
     try { clearBackdrop(view); }
     finally { busy = false; }
@@ -1336,7 +1374,7 @@ for (const type of [CONTAINER, CONTENT]) {
     if (cls(type)) hook(type, "setBackgroundColor:", (view, orig, color) => {
       let suppress = false;
       let direct;
-      if (active()) try {
+      if (active() && mode!=="Original") try {
         if (nameOf(view) === type && islandWindow(view)) {
           const surface = type === CONTAINER && findRecord(view, "glass");
           if (surface && surface.direct) {
@@ -1374,7 +1412,7 @@ for (const type of [CONTAINER, CONTENT]) {
 let ticks = 0;
 every(1, () => {
   if (!enabled || busy) return;
-  if (configure(false, true) || mode === "Original") return;
+  if (configure(false, true) || !islandEnabled()) return;
   if (drag && Date.now() - dragAt >= 500) {
     drag = null;
     paintEdges();
@@ -1406,7 +1444,11 @@ every(1, () => {
         if (!r.live || r.kind !== "glass" || !r.win || r.win.isHidden() || r.view.isHidden()) continue;
         if (!same(islandWindow(r.view),r.win)) verifyEdit = true;
       }
-      repairKnown();
+      if (mode==="Original") {
+        // An idle iOS layout can reset a static border without a new view.
+        // Animated rims already have a separate status timer.
+        if (!cancelStatus && !verifyEdit) paintEdges();
+      } else repairKnown();
     } catch (_) { verifyEdit = true; }
   }
 });

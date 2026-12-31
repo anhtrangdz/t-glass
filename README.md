@@ -1,8 +1,18 @@
-# T-Glass 0.6.2 cho jinsb
+# T-Glass 0.7.0 cho jinsb
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.6.2. Chưa kiểm thử trên SE 3 thật.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.7.0. Chưa kiểm thử trên SE 3 thật.
+
+## Original có viền trong 0.7.0
+
+Chọn **Nền Island → Original**. Khi chuyển từ chế độ khác, T-Glass gỡ lớp kính và viền riêng, trả màu nền, bóng và nhóm nền cho iOS. Trong Original, gói bỏ qua độ tối kính và các tùy chỉnh nền sóng nhạc, đèn pin.
+
+- **Kiểu viền → Tắt** trả toàn bộ giao diện về iOS.
+- **Tĩnh** hoặc **một trong năm hiệu ứng** dùng trực tiếp đường viền của khung bo tròn sẵn có. T-Glass lưu màu và độ dày gốc để trả lại khi bạn tắt viền hoặc đổi chế độ. Không thêm lớp phủ lên Island.
+- Muốn viền hiện cả khi dừng nhạc, tắt **Ẩn khi Island trống**.
+
+Nếu khung ngoài phẳng, gói tìm khung con bo tròn cùng kích thước. Khi không tìm được, viền tạm ngưng để tránh xuất hiện viền vuông. Gói không chỉnh bán kính hay mặt nạ của iOS.
 
 ## Vệt xám và nền đèn pin trong 0.6.2
 
@@ -38,11 +48,11 @@ Chọn **Transparent → Kiểu viền → Tắt** để giữ nguyên các thà
 | **Transparent** | Làm trong nền đen và xám đã nhận diện. Bỏ qua mức độ tối đã lưu. | Chỉ có viền nếu bật |
 | **Glass Lite** | Đặt độ tối trực tiếp trên nền gốc. Nếu khung tạm mất cả góc bo và mặt nạ, gói giữ nền trong cho tới khi hình dạng được khôi phục. | Chỉ có viền nếu bật |
 | **Liquid Glass** | Làm trong nền gốc, sau đó dùng vật liệu kính UIKit và mức tối đã chọn. Nếu thiếu vật liệu, gói dùng Glass Lite. | Một lớp kính kiêm viền |
-| **Original** | Hoàn tác T-Glass | Không |
+| **Original** | Giữ nền iOS, cho phép chỉnh viền gốc | Không |
 
 ## Đổi viền và Liquid Glass
 
-- Khi chọn nền, màu hoặc kiểu viền, gói tìm lại Island và áp dụng ngay khi nhận cài đặt. Viền không nhận thao tác chạm và không đổi viền sẵn có của hệ thống.
+- Khi chọn nền, màu hoặc kiểu viền, gói tìm lại Island và áp dụng ngay khi nhận cài đặt. Viền không nhận thao tác chạm. Chỉ Original dùng viền sẵn có của hệ thống.
 - Nếu chưa có khung đang hiện, gói thử lại tối đa ba lần trong khoảng một giây. Gói cũng kiểm tra các giá trị cài đặt mỗi giây để nhận thay đổi bị bỏ lỡ và kiểm tra lại cửa sổ sau khi chỉnh. Thời gian phục hồi thực tế phụ thuộc vào lúc jinsb chạy được bộ hẹn giờ.
 - Liquid Glass dùng [cấu hình bo góc dạng viên thuốc của UIKit](https://developer.apple.com/documentation/uikit/uicornerconfiguration-c.class/capsuleconfigurationwithmaximumradius%3A) khi có và luôn đặt bán kính trên lớp kính. Lớp này tự giới hạn nội dung theo góc bo, kể cả khi cấu hình góc của khung hệ thống là hình chữ nhật. Gói không đổi góc, kích thước hay vùng chạm của Island gốc.
 
@@ -59,7 +69,7 @@ Nếu còn chớp đen, bật **Ghi log chẩn đoán**, thực hiện lại hai
 | Trong log | Ý nghĩa |
 | --- | --- |
 | `native=1` | Một khung dùng màu nền trực tiếp của iOS. |
-| `native=0` | Chưa nhận diện được khung Island. Kiểm tra thêm `hosts`. |
+| `native=0` | Gói không chỉnh trực tiếp màu nền. Đây là trạng thái bình thường ở Original. Kiểm tra thêm `hosts` và `rims`. |
 | `rims=0 materials=0` | Không có lớp viền hay lớp vật liệu riêng. |
 | `parents` | Số nhóm nền riêng mà T-Glass đã đặt độ đục về 0. |
 | `shadows` | Số bóng đen của khung đã được tắt. |
@@ -67,11 +77,11 @@ Nếu còn chớp đen, bật **Ghi log chẩn đoán**, thực hiện lại hai
 | `prefs` | Gói nhận lựa chọn từ jinsb và tìm lại Island. |
 | `sync` | Bộ hẹn giờ nhận thấy lựa chọn đã thay đổi và áp dụng lại. |
 
-Chọn **Original** để trả lại màu, viền và bóng ban đầu. Nếu đóng jinsb đột ngột, một số thay đổi có thể còn trên màn hình cho tới khi iOS tạo lại Island.
+Chọn **Original** và **Kiểu viền → Tắt** để trả lại màu, viền và bóng ban đầu. Nếu đóng jinsb đột ngột, một số thay đổi có thể còn trên màn hình cho tới khi iOS tạo lại Island.
 
 ## Cập nhật
 
-Nếu đã dùng T-Glass, chọn **Original**, làm mới **Sources** rồi nhấn **Update** lên **0.6.2**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Bấm **Insert** rồi chọn **Transparent**. Giữ jinsb chạy nền.
+Nếu đã dùng T-Glass 0.6.2, chọn **Original**, làm mới **Sources** rồi nhấn **Update** lên **0.7.0**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Bấm **Insert**, chọn **Original** và kiểu viền mong muốn. Giữ jinsb chạy nền.
 
 Để cài mới, vào **Sources → +**, dán liên kết sau rồi chọn **T-Glass**.
 
@@ -85,7 +95,7 @@ https://raw.githubusercontent.com/anhtrangdz/t-glass/main/repo.json
 2. Chọn **Kiểu viền → Tĩnh**, màu **Red**, độ dày **2 pt**, độ đậm **100%**. Đổi sang **Mint** để kiểm tra viền có đổi màu ngay cả khi không phát nhạc.
 3. Không chạm Island, chuyển **Nhịp đôi → RGB → Tĩnh**. Thử cả khi phát nhạc và khi Island trống. Chọn **Liquid Glass**, mở rộng rồi thu gọn trình phát để kiểm tra hai đầu của lớp kính.
 
-Từ 0.3.0 lên 0.4.0, kiểu viền cũ được thay bằng **Tĩnh**. Các tùy chọn màu, độ dày và chu kỳ dùng lại giá trị đã lưu. Chọn **Tắt** nếu chỉ muốn nền, hoặc **Original** để hoàn tác toàn bộ.
+Các tùy chọn màu, độ dày và chu kỳ dùng lại giá trị đã lưu. Chọn **Tắt** nếu chỉ muốn nền.
 
 ## Năm hiệu ứng
 
@@ -101,7 +111,7 @@ Từ 0.3.0 lên 0.4.0, kiểu viền cũ được thay bằng **Tĩnh**. Các t�
 
 ## Hiệu năng và tương thích
 
-- Đường viền dùng `borderColor` và `borderWidth` trên lớp của T-Glass. Khi Island đổi kích thước, UIKit tự co giãn viền. Màu và độ dày được đặt trước khi gắn chuyển động.
+- Đường viền dùng `borderColor` và `borderWidth` trên khung iOS ở Original hoặc lớp của T-Glass ở các chế độ khác. Khi Island đổi kích thước, UIKit tự co giãn viền. Màu và độ dày được đặt trước khi gắn chuyển động.
 - Core Animation chạy hiệu ứng khi jinsb hỗ trợ. Nếu không truyền được giá trị động, gói chuyển sang cập nhật trực tiếp, tối đa 8 lần mỗi giây. Chế độ dự phòng có thể kém mượt hơn.
 - Kéo thanh chỉnh cập nhật viền ngay và gom thao tác dựng lại chuyển động. **Tĩnh** với màu cố định và **Tắt** không cần bộ hẹn giờ cho viền. Khi iOS báo nguồn điện thấp hoặc màn hình tắt, gói dừng chuyển động và giữ viền tĩnh.
 - **Độ tối kính** áp dụng cho **Glass Lite** và **Liquid Glass**. Mức 0% bỏ màu tối do gói thêm vào.
