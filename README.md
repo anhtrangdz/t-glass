@@ -1,6 +1,14 @@
 # T-Glass 0.8.2 cho jinsb
 
-Nguồn này cũng có **[T-Pet 0.3.2](pet/README.md)** với 8 nhân vật cũ và 5 hiệu ứng Goku. Làm mới **Sources** rồi cập nhật từng gói đang dùng.
+Nguồn này cũng có **[T-Pet 0.3.2](pet/README.md)** và **T-Orbit 0.1.0**. Làm mới **Sources** rồi cài từng gói muốn dùng.
+
+## T-Orbit
+
+Chọn **T-Orbit → Install**, bật gói rồi nhấn **Insert**. Chọn một trong bảy hiệu ứng gồm Bộc phát khí, Bướm lam, Lôi quang, Anh đào, Thiên hà, Sao chổi và Song tinh. Gói mặc định chạy Anh đào ở tốc độ Bình thường. Hai lựa chọn tốc độ khác là Êm và Nhanh.
+
+Hiệu ứng bám theo vị trí và kích thước Dynamic Island đã bật sẵn. Khi mở rộng trình phát, hiệu ứng tạm ẩn và tự hiện lại khi thu nhỏ. Gói chuyển sang ảnh tĩnh khi bật tiết kiệm pin hoặc khi iOS báo nhiệt độ ở mức nghiêm trọng. Phần hiệu ứng vượt mép màn hình sẽ bị cắt.
+
+Mỗi vòng có 120 khung hình trong 6 giây ở tốc độ bình thường. Gói chỉ giải mã ảnh của mẫu đang chọn. Hiệu ứng Anh đào sử dụng Blooming Sakura từ [Spring VFX Pack của tiopalada](https://opengameart.org/content/spring-vfx-pack), giấy phép CC0. Chạy `node build.mjs` để đóng gói các ảnh có sẵn. `node orbit/render.mjs ../T-Orbit.html` xuất lại các ảnh từ bản thiết kế cục bộ với Playwright và Chrome.
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 

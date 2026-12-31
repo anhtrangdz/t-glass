@@ -42,7 +42,7 @@ function exercise(order){
   for(const i of order){
     const p=packages[i],prefs=Object.fromEntries(p.prefs.filter(x=>x.key).map(x=>[x.key,x.default]));
     if(i===0)Object.assign(prefs,{mode:'Original',rim:'Tĩnh'});
-    else Object.assign(prefs,{pet:'Goku',goku:'Thức tỉnh'});
+    else if(i===1)Object.assign(prefs,{pet:'Goku',goku:'Thức tỉnh'});
     const session={prefs,logs:[],searches:0};sessions[i]=session;
     runInNewContext(p.script,{
       ...f.context,device:{width:375,height:667,scale:2},
@@ -58,6 +58,19 @@ function exercise(order){
     });
   }
   const pet=()=>win.items.filter(v=>v.tag()===0x54504554);
+  const orbit=()=>win.items.filter(v=>v.tag()===0x544f5242);
+  const checkOrbit=()=>{
+    assert.equal(orbit().length,1,sessions[2].logs.join());
+    const layer=orbit()[0], [x,y,w,h]=layer.rect;
+    const [left,top,width,height]=host.rect;
+    assert.equal(layer.hidden,false);
+    assert.equal(layer.interactive,false);
+    assert.ok(Math.abs(x+w/2-left-width/2)<=.26);
+    assert.ok(Math.abs(y+h/2-top-height/2)<=.26);
+    assert.ok(Math.abs(w*238/340-width)<=.26);
+    assert.ok(Math.abs(h*62/170-height)<=.26);
+    assert.ok(layer.items[0].animationForKey_('torbit.frames'));
+  };
   const root=f.badge();
   const verify=()=>{
     assert.equal(f.badge(),root);assert.ok(!root.hidden && f.battery.hidden && f.radio.hidden);
@@ -67,6 +80,7 @@ function exercise(order){
     assert.equal((original?host:host.items[0]).borderWidth(),1,sessions[0].logs.slice(-1).join());
     assert.equal(pet().length,1,sessions[1].logs.slice(-1).join());
     assert.ok(!pet()[0].hidden);assert.equal(pet()[0].interactive,false);
+    checkOrbit();
   };
   function second(){
     const start=f.now;
@@ -79,7 +93,18 @@ function exercise(order){
   }
   verify();
   for(let i=0;i<60;i++)second();
-  assert.deepEqual([f.count,...sessions.map(s=>s.searches)],[1,1,1]);
+  assert.deepEqual([f.count,...sessions.map(s=>s.searches)],[1,1,1,6]);
+  assert.deepEqual(packages[2].prefs.map(p=>p.key),['effect','speed']);
+  for(const effect of packages[2].prefs[0].options){
+    Object.assign(sessions[2].prefs,{effect,x:100,y:100,zoom:170});
+    for(const frame of [[126.5,8,122,36],[70,3,209,37],[25,10,320,152]]){
+      host.rect=frame;
+      sessions[2].change();
+      if(frame[3]>64)assert.equal(orbit()[0].hidden,true);
+      else checkOrbit();
+    }
+  }
+  host.rect=[126.5,8,122,36];second();verify();
   const cc=new Node('CCUIModularControlCenterOverlayViewController');
   for(let i=0;i<50;i++){
     sessions[0].prefs.mode=['Transparent','Glass Lite','Liquid Glass','Original'][i%4];
@@ -98,7 +123,8 @@ function exercise(order){
     f.signal.rect=[289,4,17,12];
     f.fire(cc,'viewDidDisappear:',false,()=>{f.bar.windowRef.hidden=false});
     verify();f.flush();
-    f.lit=false;second();
+    f.lit=false;second();assert.equal(orbit()[0].hidden,true);
+    orbit()[0].removeFromSuperview();
     f.battery.hidden=f.radio.hidden=false;root.removeFromSuperview();
     host.border=0;pet()[0].removeFromSuperview();
     if(host.items.length)host.items[0].removeFromSuperview();
@@ -107,9 +133,10 @@ function exercise(order){
   }
   sessions[0].prefs.mode='Original';sessions[0].change();
   sessions[1].toggle(false);assert.equal(pet().length,0);assert.equal(host.borderWidth(),1);
+  checkOrbit();sessions[2].toggle(false);assert.equal(orbit().length,0);
   sessions[0].toggle(false);assert.equal(host.borderWidth(),0);assert.equal(f.badge(),root);
   f.toggle(false);assert.equal(f.battery.hidden,false);
   console.log(entry.version,order.map(i=>packages[i].version).join(' + '),
     registry.size,'distinct events, 60s idle, 50 Control Center and wake cycles OK');
 }
-exercise([0,1]);exercise([1,0]);
+for(const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]) exercise(order);

@@ -1,0 +1,21 @@
+{
+  "id": "io.github.anhtrangdz.torbit",
+  "name": "T-Orbit",
+  "version": "0.1.0",
+  "author": "anhtrangdz · Blooming Sakura by tiopalada (CC0)",
+  "section": "Status Bar",
+  "only": "bar",
+  "description": "Bảy hiệu ứng pixel chạy quanh Dynamic Island.",
+  "prefs": [
+    {
+      "kind": "choice", "key": "effect", "title": "Hiệu ứng",
+      "options": ["Bộc phát khí", "Bướm lam", "Lôi quang", "Anh đào", "Thiên hà", "Sao chổi", "Song tinh"],
+      "default": "Anh đào"
+    },
+    {
+      "kind": "choice", "key": "speed", "title": "Tốc độ",
+      "options": ["Êm", "Bình thường", "Nhanh"],
+      "default": "Bình thường"
+    }
+  ]
+}

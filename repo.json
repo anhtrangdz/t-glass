@@ -22,6 +22,17 @@
       "description": "Theo dõi kích thước Island theo sự kiện, giảm kiểm tra định kỳ và cho pet đứng yên khi iOS báo máy nóng. Giữ 8 pet và 5 cảnh Goku. Sprite Goku của que- / qsab101.",
       "file": "packages/io.github.anhtrangdz.tpet-0.3.2.json",
       "sha256": "cc50898114e0034a9f896f899f8beca1236776d04e71d06fb5138dba2596d73c"
+    },
+    {
+      "id": "io.github.anhtrangdz.torbit",
+      "name": "T-Orbit",
+      "version": "0.1.0",
+      "author": "anhtrangdz · Blooming Sakura by tiopalada (CC0)",
+      "section": "Status Bar",
+      "only": "bar",
+      "description": "Bảy hiệu ứng pixel chạy quanh Dynamic Island.",
+      "file": "packages/io.github.anhtrangdz.torbit-0.1.0.json",
+      "sha256": "3dc2ac8928a20199a6f721b79fc69b2b0f98dc3e6384255469bdfc19d2e35d7e"
     }
   ]
 }
