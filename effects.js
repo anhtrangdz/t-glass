@@ -1,4 +1,4 @@
-// Only the existing T-Glass surface owns a border. No paths or extra render layers.
+// Animate only border properties. System layout, opacity and masks are untouched.
 const ANIMATION = "tglass.rim";
 const styles = ["Tắt", "Tĩnh", "Nhịp thở", "Nhịp đôi", "RGB", "Cực quang", "Gợn sóng"];
 const palette = {
@@ -163,7 +163,8 @@ function runFallback() {
 function renderBorder(rec, pause) {
   const hidden = edge.minimal && activity === false;
   if (!!rec.minimal !== hidden) {
-    rec.overlay.setHidden_(hidden);
+    if (rec.direct) updateNative(rec);
+    else rec.overlay.setHidden_(hidden);
     rec.minimal = hidden;
   }
   const expanded = rec.box[3] > 64;
@@ -172,7 +173,7 @@ function renderBorder(rec, pause) {
     !rec.win.isHidden() && !rec.view.isHidden();
   const music = musicTint(rec.media);
   const key = [edge.style, edge.width, edge.color, edge.alpha, edge.seconds, moving,
-    ripple && expanded].join("|");
+    hidden, ripple && expanded].join("|");
   const old = rec.fx;
   if (old && key === old.key && same(music, old.music)) {
     if (old.native && !old.motion.once && old.layer.respondsToSelector_("animationForKey:") &&
@@ -184,7 +185,7 @@ function renderBorder(rec, pause) {
   }
   removeEdge(rec);
   const layer = rec.overlay.layer();
-  const width = edge.style === "Tắt" ? 0 : edge.width;
+  const width = hidden || edge.style === "Tắt" ? 0 : edge.width;
   const color = borderColor(music, 1);
   // Always commit the real model border first, including with motion disabled.
   layer.setBorderColor_(color.CGColor());

@@ -66,6 +66,8 @@ class View {
   setOpaque_(b) { this.opaque = b; }
   setBorderColor_(c) { this.stroke = c; }
   setBorderWidth_(n) { this.width = n; }
+  borderColor() { return this.stroke ?? null; }
+  borderWidth() { return this.width ?? 0; }
   isUserInteractionEnabled() { return this.interactive; }
   setUserInteractionEnabled_(b) { this.interactive = b; }
   setAccessibilityElementsHidden_(b) { this.axHidden = b; }
@@ -87,6 +89,11 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
   const gain = new View('_SBGainMapView');
   const content = new View('_SBSystemApertureContainerViewContentView', [new View('UILabel')]);
   const host = new View('SBSystemApertureContainerView', [content]);
+  if (opts.rounded) {
+    host.corner = 18;
+    host.width = opts.borderWidth ?? 0;
+    host.fill = black;
+  }
   const win = new View('SBSystemApertureWindow', [gain, host]);
   const windows = opts.empty ? [] : [win];
   const logs = [], gone = new Map();
@@ -121,7 +128,10 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
       blackColor: () => black, clearColor: () => clear,
       colorWithCGColor_: value => value === 1 ? black : clear,
       colorWithRed_green_blue_alpha_: (...rgba) => ({ CGColor: () => rgba }),
-      colorWithWhite_alpha_: (w, a) => ({ w, a, CGColor: () => [w, a] })
+      colorWithWhite_alpha_: (w, a) => ({
+        w, a, CGColor: () => [w, a], isEqual_: other => other?.w === w && other?.a === a,
+        toString: () => 'UIExtendedGrayColorSpace ' + w + ' ' + a
+      })
     },
     UIGlassEffect: opts.noGlass ? null : { effectWithStyle_: n => 'glass-' + n },
     UIVisualEffectView: { alloc: () => ({
@@ -1071,4 +1081,366 @@ test('late view appearance alone is sufficient even when the activity callback i
   f.hooks.get(curtainName + ':setHidden:')(plate, () => { plate.hidden = false; }, false);
   assert.equal(plate.hidden, true);
   assert.equal(f.searches, 1);
+});
+
+function withAlpha(view, alpha = 1) {
+  view.opacity = alpha;
+  view.alpha = () => view.opacity;
+  view.setAlpha_ = value => { view.opacity = value; };
+  return view;
+}
+
+test('a rounded Island uses its real layer with no extra views, frames, transforms or corner writes', () => {
+  for (const mode of ['Glass Lite', 'Transparent']) {
+    const f = fixture(mode, { rounded: true });
+    const host = f.host;
+    assert.match(f.logs[0], /native=1/);
+    assert.deepEqual(host.children, [f.content]);
+    assert.equal(host.fill.a, 0.25);
+    assert.equal(host.width, 1);
+    const geometry = { bounds: {}, position: {}, transform: {}, cornerRadius: {}, opacity: {} };
+    Object.assign(host.animations, geometry);
+    const scans = f.win.scans;
+    select(f, 'Nhịp thở', { accent: 'Mint', line: 1.5, strength: 90 });
+    const fx = animation(host);
+    assert.equal(fx.key, 'borderColor');
+    const layout = f.hooks.get(host.type + ':layoutSubviews');
+    let calls = 0;
+    for (let i = 0; i < 240; ++i) {
+      const radius = 18 + (i % 21);
+      const box = [0, 0, 122 + (i % 170), radius * 2 + (i % 50)];
+      layout(host, () => { host.corner = radius; host.box = box; calls++; });
+      assert.equal(host.frame, undefined);
+      assert.equal(host.corner, radius);
+      assert.equal(host.hidden, false);
+      assert.equal(animation(host), fx);
+    }
+    assert.equal(calls, 240);
+    assert.equal(f.win.scans, scans);
+    assert.equal(f.queue.length, 1);
+    drain(f);
+    assert.equal(f.win.scans, scans + 1);
+    assert.equal(animation(host), fx);
+    assert.equal(host.layers.length, 0);
+    assert.deepEqual(host.children, [f.content]);
+    f.toggle(false);
+    assert.deepEqual(host.animations, geometry);
+    assert.equal(host.fill, black);
+    assert.equal(host.width, 0);
+    assert.equal(host.stroke, null);
+    assert.equal(host.parent, f.win);
+    assert.deepEqual(host.children, [f.content]);
+  }
+});
+
+test('native background and all five effects survive rapid player and idle transitions', () => {
+  const f = fixture('Glass Lite', { rounded: true });
+  const { host, content } = f;
+  const setter = f.hooks.get(host.type + ':setBackgroundColor:');
+  for (const style of motionStyles) {
+    select(f, style, { tint: 30, line: 1, strength: 100 });
+    const fx = animation(host);
+    assert.ok(fx);
+    for (const active of [true, false, true, false]) {
+      const ret = setActivity(f, active, () => {
+        setter(host, (value = black) => host.setBackgroundColor_(value), black);
+        assert.equal(host.fill.a, 0.3);
+        content.fill = black;
+        return 23;
+      });
+      assert.equal(ret, 23);
+      assert.equal(host.fill.a, 0.3);
+      assert.equal(content.fill, clear);
+      assert.equal(animation(host), fx);
+      assert.deepEqual(host.children, [content]);
+    }
+    drain(f);
+    assert.equal(animation(host), fx);
+  }
+  f.prefs.mode = 'Original';
+  f.change();
+  assert.equal(host.fill, black);
+  assert.equal(content.fill, black);
+  assert.equal(host.width, 0);
+});
+
+test('hide when empty clears only our tint and border, never the actual Island', () => {
+  const f = fixture('Transparent', { rounded: true });
+  select(f, 'RGB', { minimal: true, tint: 45 });
+  for (const active of [false, true, false]) {
+    setActivity(f, active);
+    drain(f);
+    assert.equal(f.host.fill === clear, !active);
+    assert.equal(f.host.width, active ? 1 : 0);
+    assert.equal(f.host.hidden, false);
+    assert.equal(f.host.interactive, true);
+    assert.equal(f.content.hidden, false);
+    assert.equal(!!animation(f.host), active);
+  }
+  select(f, 'Tĩnh', { minimal: false, tint: 0 });
+  assert.equal(f.host.width, 1);
+  assert.equal(f.host.fill, clear);
+  f.toggle(false);
+  assert.equal(f.host.fill, black);
+});
+
+test('native mode changes preserve the system fill and reuse at most one blur view', () => {
+  const f = fixture('Glass Lite', { rounded: true });
+  const host = f.host;
+  let blur;
+  for (let i = 0; i < 9; ++i) {
+    for (const mode of ['Transparent', 'Liquid Glass', 'Glass Lite']) {
+      f.prefs.mode = mode;
+      f.prefs.tint = i * 5;
+      f.change();
+      if (mode === 'Liquid Glass') {
+        assert.equal(host.children.length, 2);
+        assert.equal(host.fill, clear);
+        assert.equal(host.width, 0);
+        blur ??= host.children[0];
+        assert.equal(host.children[0], blur);
+      } else {
+        assert.deepEqual(host.children, [f.content]);
+        assert.equal(host.fill.a ?? 0, i * 5 / 100);
+        assert.equal(host.width, 1);
+      }
+    }
+  }
+  f.toggle(false);
+  assert.equal(host.fill, black);
+  assert.equal(host.width, 0);
+  assert.equal(host.parent, f.win);
+});
+
+test('never take over an existing system rim and never overwrite a later nonblack tint on undo', () => {
+  const f = fixture('Transparent', { rounded: true, borderWidth: 2 });
+  assert.equal(f.host.width, 2);
+  assert.equal(f.host.children.length, 2);
+  f.toggle(false);
+  assert.equal(f.host.width, 2);
+  const g = fixture('Transparent', { rounded: true });
+  const red = { isEqual_: v => v === red };
+  g.host.fill = red;
+  g.tick();
+  g.toggle(false);
+  assert.equal(g.host.fill, red);
+});
+
+test('mute the real background parent, including materials added later, not the player or its controls', () => {
+  const f = fixture('Glass Lite', { rounded: true });
+  const bg = withAlpha(new View('UIView', [new View('MTMaterialView')]), 0.75);
+  bg.animations = { opacity: {}, transform: {}, bounds: {} };
+  const vc = new View('SBSystemApertureViewController');
+  vc.viewIfLoaded = () => f.host;
+  vc.containerBackgroundParent = () => bg;
+  f.win.insertSubview_atIndex_(bg, 0);
+  setActivity(f, false, () => {}, vc);
+  assert.equal(bg.alpha(), 0);
+  assert.equal(bg.hidden, false);
+  assert.deepEqual(Object.keys(bg.animations), ['transform', 'bounds']);
+  const late = new View('_UIVisualEffectBackdropView');
+  late.fill = black;
+  bg.insertSubview_atIndex_(late, 0);
+  drain(f);
+  assert.equal(bg.alpha(), 0);
+  assert.equal(late.fill, black);
+  assert.equal(f.host.hidden, false);
+  assert.equal(f.content.hidden, false);
+  setActivity(f, true, () => { bg.opacity = 0.9; }, vc);
+  assert.equal(bg.alpha(), 0);
+  drain(f);
+  f.toggle(false);
+  assert.equal(bg.alpha(), 0.9);
+});
+
+test('a structural material group is isolated even without a background getter', () => {
+  const f = fixture('Transparent');
+  const group = withAlpha(new View('SBFTouchPassThroughView', [
+    new View('MTMaterialView', [new View('_UIBackdropView')]), new View('_SBSystemApertureGainMapView')
+  ]));
+  f.win.insertSubview_atIndex_(group, 0);
+  f.tick();
+  assert.equal(group.alpha(), 0);
+  group.insertSubview_atIndex_(new View('SBPrivacyIndicatorView'), 0);
+  f.tick();
+  assert.equal(group.alpha(), 1);
+  assert.equal(group.hidden, false);
+  assert.equal(group.children[0].hidden, false);
+});
+
+test('a controller with a mixed subtree cannot dim music, privacy, captures or arbitrary content', () => {
+  for (const type of ['UIImageView', 'SBPrivacyIndicatorView', 'UIButton', 'MRUWaveformView',
+    'SBSystemApertureContainerView', 'UnknownContent', 'CameraIndicatorView', 'SnapshotView']) {
+    const f = fixture('Transparent');
+    const parent = withAlpha(new View('UIView', [new View('MTMaterialView'), new View(type)]));
+    const vc = new View('SBSystemApertureViewController');
+    vc.containerBackgroundParent = () => parent;
+    vc.viewIfLoaded = () => f.host;
+    f.win.insertSubview_atIndex_(parent, 0);
+    setActivity(f, false, () => {}, vc);
+    drain(f);
+    assert.equal(parent.alpha(), 1);
+    assert.equal(parent.hidden, false);
+  }
+});
+
+test('only a black container shadow is muted and restored; geometry and artwork shadows are unchanged', () => {
+  for (const color of [1, 2]) {
+    const f = fixture('Glass Lite', { rounded: true });
+    for (const v of [f.host, f.content]) {
+      v.shadow = 0.7;
+      v.shadowOpacity = () => v.shadow;
+      v.shadowColor = () => color;
+      v.setShadowOpacity_ = opacity => { v.shadow = opacity; };
+      v.animations = { shadowOpacity: {}, bounds: {}, position: {} };
+    }
+    setActivity(f, false);
+    assert.equal(f.host.shadow, color === 1 ? 0 : 0.7);
+    assert.equal(f.content.shadow, 0.7);
+    assert.ok(f.host.animations.bounds && f.host.animations.position);
+    assert.equal(!!f.host.animations.shadowOpacity, color !== 1);
+    drain(f);
+    f.toggle(false);
+    assert.equal(f.host.shadow, 0.7);
+  }
+});
+
+test('outgoing window stays transparent beyond initial layout, then releases all old state', () => {
+  const f = fixture('Transparent', { rounded: true });
+  select(f, 'RGB', { tint: 0 });
+  const incoming = new View(f.host.type);
+  incoming.corner = 18;
+  incoming.fill = black;
+  const win = new View(f.win.type, [incoming]);
+  f.windows.splice(0, 1, win);
+  f.hooks.get(f.win.type + ':setHidden:')(win, () => {}, false);
+  f.queue.shift().fn();
+  f.queue.shift().fn();
+  assert.equal(f.host.fill, clear);
+  assert.equal(f.gain.hidden, true);
+  assert.equal(f.host.opaque, false);
+  assert.equal(incoming.fill, clear);
+  assert.equal(incoming.opaque, false);
+  const searches = f.searches, before = win.scans;
+  let elapsed = 0;
+  while (f.queue.length) {
+    const { delay, fn } = f.queue.shift();
+    elapsed += delay;
+    fn();
+    if (elapsed < 1.6) assert.equal(f.host.fill, clear);
+  }
+  assert.ok(elapsed >= 1.8 && elapsed <= 2.1);
+  assert.equal(win.scans, before);
+  assert.equal(f.searches, searches);
+  assert.equal(f.host.fill, black);
+  assert.equal(f.gain.hidden, false);
+  assert.equal(f.host.opaque, true);
+  assert.equal(animation(f.host), undefined);
+  assert.equal(incoming.fill, clear);
+  f.toggle(false);
+  assert.equal(incoming.fill, black);
+  assert.equal(incoming.opaque, true);
+});
+
+test('delayed repaint in a layer alone is corrected without re-scanning the player', () => {
+  const f = fixture('Original');
+  const backing = new View('CALayer');
+  backing.corner = 18;
+  backing.fill = 1;
+  f.host.layer = () => backing;
+  f.prefs.mode = 'Transparent';
+  f.prefs.tint = 0;
+  f.change();
+  assert.equal(f.host.fill, clear);
+  assert.equal(backing.fill, null);
+  setActivity(f, false);
+  f.queue.shift().fn();
+  f.queue.shift().fn();
+  const before = f.win.scans;
+  backing.fill = 1;
+  f.queue.shift().fn();
+  assert.equal(backing.fill, 2);
+  assert.equal(f.host.fill, clear);
+  drain(f);
+  assert.equal(f.win.scans, before);
+  f.toggle(false);
+  assert.equal(backing.fill, 1);
+});
+
+test('switching off mid-transition invalidates the entire repair chain', () => {
+  const f = fixture('Glass Lite', { rounded: true });
+  setActivity(f, false);
+  f.queue.shift().fn();
+  f.queue.shift().fn();
+  assert.ok(f.queue.length > 0);
+  f.toggle(false);
+  const searches = f.searches;
+  drain(f);
+  assert.equal(f.host.fill, black);
+  assert.equal(f.host.width, 0);
+  assert.equal(f.host.opaque, true);
+  assert.equal(f.gain.hidden, false);
+  assert.equal(f.searches, searches);
+  assert.deepEqual(f.host.children, [f.content]);
+});
+
+test('Liquid Glass uses the supplied UIKit corner configuration and never writes the host geometry', () => {
+  const f = fixture('Liquid Glass', { rounded: true });
+  const shape = {}, glass = f.host.children[0];
+  f.host.cornerConfiguration = () => shape;
+  glass.setCornerConfiguration_ = config => { glass.config = config; };
+  f.host.box = [0, 0, 346, 150];
+  f.host.corner = 36;
+  f.tick();
+  assert.equal(glass.config, shape);
+  assert.equal(glass.mask, 18);
+  assert.equal(f.host.corner, 36);
+  assert.equal(f.host.frame, undefined);
+  assert.equal(f.host.hidden, false);
+  assert.equal(f.host.interactive, true);
+  f.toggle(false);
+  assert.equal(f.host.fill, black);
+});
+
+test('a host that switches between flat and rounded layouts never has two visible tints', () => {
+  const f = fixture('Glass Lite', { rounded: true });
+  for (const radius of [0, 18, 0, 22, 0, 20]) {
+    f.host.corner = radius;
+    f.tick();
+    assert.equal(f.host.corner, radius);
+    if (radius) {
+      assert.equal(f.host.fill.a, 0.25);
+      assert.deepEqual(f.host.children, [f.content]);
+    } else {
+      assert.equal(f.host.fill, clear);
+      assert.equal(f.host.children.length, 2);
+      assert.equal(f.host.children[0].fill.a, 0.25);
+    }
+  }
+  f.toggle(false);
+  assert.equal(f.host.fill, black);
+});
+
+test('late unhide of a matched plate is corrected only while its position and contents are unchanged', () => {
+  const f = fixture('Transparent');
+  const center = new View('UIView');
+  center.fill = black;
+  center.interactive = false;
+  center.position = [16, 3, 90, 30];
+  f.win.insertSubview_atIndex_(center, 0);
+  setActivity(f, false);
+  f.queue.shift().fn();
+  f.queue.shift().fn();
+  assert.equal(center.hidden, true);
+  center.hidden = false;
+  f.queue.shift().fn();
+  assert.equal(center.hidden, true);
+  center.hidden = false;
+  center.position = [130, 3, 90, 30];
+  f.queue.shift().fn();
+  assert.equal(center.hidden, false);
+  center.position = [16, 3, 90, 30];
+  center.insertSubview_atIndex_(new View('UIImageView'), 0);
+  drain(f);
+  assert.equal(center.hidden, false);
 });

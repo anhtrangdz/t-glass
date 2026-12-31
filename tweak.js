@@ -33,6 +33,10 @@ function undo(record) {
   const v = record.view;
   if (record.kind === "glass") {
     removeEdge(record);
+    if (record.direct) {
+      restoreNative(record);
+      return;
+    }
     record.overlay.removeFromSuperview();
     if (record.minimal) record.overlay.setHidden_(false);
     record.minimal = false;
@@ -41,6 +45,10 @@ function undo(record) {
     record.geometry = null;
     // whenGone retains each registered view. Reuse detached views on mode changes.
     if (!spare[record.mode]) spare[record.mode] = record;
+  } else if (record.kind === "parent") {
+    if (v.alpha() === 0) v.setAlpha_(record.alpha);
+  } else if (record.kind === "shadow") {
+    if (v.shadowOpacity() === 0) v.setShadowOpacity_(record.opacity);
   } else if (record.kind === "hidden") {
     v.setHidden_(false);
   } else if (record.kind === "opaque") {
@@ -56,6 +64,7 @@ function sweep(all) {
   for (let i = records.length - 1; i >= 0; i--) {
     const rec = records[i];
     if (all || !rec.live) {
+      if (!all && fading && stillLeaving(rec)) continue;
       try { undo(rec); } catch (_) { log("[T-Glass] Could not restore " + rec.kind); }
       records.splice(i, 1);
     }
@@ -133,15 +142,114 @@ function finishBlackFade(layer) {
 }
 
 function clearBackdrop(view) {
+  const direct = findRecord(view, "glass");
+  if (direct && direct.direct) {
+    updateNative(direct);
+    // A visibility flag belongs to this UIView, not to any of its children.
+    try { clearOpaque(view); } catch (_) {}
+    return;
+  }
   clearFill(view, true);
   // The backing layer can be repainted independently of the UIView.
   try {
     const color = view.backgroundColor();
     if (!color || same(color, clear)) {
+      clearOpaque(view);
       const layer = view.layer();
-      if (clearBlackLayer(layer, true)) finishBlackFade(layer);
+      if (clearBlackLayer(layer, true, view)) finishBlackFade(layer);
     }
   } catch (_) { /* some bridges expose only the UIView color */ }
+}
+
+// A shadow path is independent of the fill and can leave a moving dark
+// outline. Limit this to black shadows on the Island container itself.
+function clearHostShadow(host) {
+  try {
+    const layer = host.layer();
+    if (!layer.respondsToSelector_("shadowOpacity")) return;
+    let rec = findRecord(layer, "shadow");
+    const opacity = layer.shadowOpacity();
+    if (opacity === 0 && !rec) return;
+    const color = layer.shadowColor();
+    if (!color || !blackBackdrop(Color.colorWithCGColor_(color))) return;
+    if (opacity > 0 && opacity <= 1) {
+      if (!rec) {
+        rec = { kind: "shadow", view: layer, owner: host };
+        records.push(rec);
+      }
+      rec.opacity = opacity;
+      layer.setShadowOpacity_(0);
+    }
+    if (rec) {
+      rec.live = true;
+      if (layer.animationForKey_("shadowOpacity")) layer.removeAnimationForKey_("shadowOpacity");
+    }
+  } catch (_) { /* shadow controls are optional */ }
+}
+
+// Own only the fill and rim. UIKit owns size, position, corner radius,
+// masks, transforms, and the entire media/content subtree.
+function useNative(host, mode) {
+  if (mode === "Liquid Glass") return null;
+  try {
+    const layer = host.layer();
+    if (!(layer.cornerRadius() > 0)) return null;
+    const width = layer.borderWidth(), cg = layer.borderColor();
+    if (!Number.isFinite(width) || width > 0) return null;
+    const original = host.backgroundColor();
+    if (original && !same(original, clear) && !blackBackdrop(original)) return null;
+    const border = cg ? Color.colorWithCGColor_(cg) : null;
+    const fill = findRecord(host, "fill");
+    const backing = findRecord(layer, "layerFill");
+    if (fill) records.splice(records.indexOf(fill), 1);
+    if (backing) records.splice(records.indexOf(backing), 1);
+    return { view: host, overlay: host, direct: true, kind: "glass", type: mode, mode,
+      original: fill ? fill.color : original, backing: backing?.color, border, width };
+  } catch (_) { return null; }
+}
+
+function restoreNative(rec) {
+  const layer = rec.view.layer();
+  if (same(rec.view.backgroundColor(), rec.applied)) rec.view.setBackgroundColor_(rec.original);
+  if (rec.backing) {
+    const cg = layer.backgroundColor();
+    if (!cg || same(Color.colorWithCGColor_(cg), rec.applied)) layer.setBackgroundColor_(rec.backing.CGColor());
+  }
+  layer.setBorderWidth_(rec.width);
+  layer.setBorderColor_(rec.border ? rec.border.CGColor() : null);
+}
+
+function updateNative(rec) {
+  const view = rec.view;
+  const current = view.backgroundColor();
+  const own = same(current, rec.applied);
+  if (!own && current && !same(current, clear) && !blackBackdrop(current)) return;
+  if (!own && blackBackdrop(current)) rec.original = current;
+  const level = edge.minimal && activity === false ? 0 : tint;
+  if (rec.tint !== level) {
+    rec.tint = level;
+    rec.applied = level ? Color.colorWithWhite_alpha_(0, level / 100) : clear;
+  }
+  if (!same(current, rec.applied)) {
+    const prior = busy;
+    busy = true;
+    try { view.setBackgroundColor_(rec.applied); }
+    finally { busy = prior; }
+  }
+  const layer = view.layer();
+  // Some transitions write to CALayer without changing UIView's cached color.
+  // Do not let an opaque backing win while the selected tint stays unchanged.
+  try {
+    const cg = layer.backgroundColor();
+    if (cg && view !== layer) {
+      const shown = Color.colorWithCGColor_(cg);
+      if (blackBackdrop(shown) && !same(shown, rec.applied)) {
+        if (!rec.backing) rec.backing = shown;
+        layer.setBackgroundColor_(rec.applied.CGColor());
+      }
+    }
+  } catch (_) { /* use the UIView tint if the color is not bridged */ }
+  finishBlackFade(layer);
 }
 
 function newSurface(mode) {
@@ -167,7 +275,24 @@ function newSurface(mode) {
   return { overlay, type, mode, kind: "glass" };
 }
 
+function matchCorners(glass, host, radius) {
+  const layer = glass.layer();
+  try {
+    const config = readUI(host, "cornerConfiguration");
+    if (config && glass.respondsToSelector_("setCornerConfiguration:")) {
+      glass.setCornerConfiguration_(config);
+      return;
+    }
+    if (glass.respondsToSelector_("setCornerConfiguration:") && readUI(glass, "cornerConfiguration"))
+      glass.setCornerConfiguration_(null);
+    const curve = readUI(host.layer(), "cornerCurve");
+    if (curve && layer.respondsToSelector_("setCornerCurve:")) layer.setCornerCurve_(curve);
+  } catch (_) { /* older UIView has just the layer radius */ }
+  layer.setCornerRadius_(radius);
+}
+
 function applyTint(rec, tint) {
+  if (rec.direct) { updateNative(rec); return; }
   if (rec.tint === tint) return;
   const surface = rec.type === "Liquid Glass" ? rec.overlay.contentView() : rec.overlay;
   surface.setBackgroundColor_(tint ? Color.colorWithWhite_alpha_(0, tint / 100) : clear);
@@ -176,28 +301,39 @@ function applyTint(rec, tint) {
 
 function addGlass(host, box, mode, tint, win, media) {
   let rec = findRecord(host, "glass");
-  if (rec && rec.mode !== mode) {
+  if (rec && rec.direct && mode !== "Liquid Glass") rec.mode = rec.type = mode;
+  if (rec && (rec.mode !== mode || (rec.direct && host.layer().cornerRadius() <= 0) ||
+      (!rec.direct && mode !== "Liquid Glass" &&
+      !rec.rounded && host.layer().cornerRadius() > 0))) {
     undo(rec);
     records.splice(records.indexOf(rec), 1);
+    if (rec.direct) clearBackdrop(host);
     rec = null;
   }
   if (!rec) {
-    rec = spare[mode] || newSurface(mode);
-    delete spare[mode];
+    rec = useNative(host, mode) || spare[mode] || newSurface(mode);
+    if (!rec.direct) delete spare[mode];
     rec.view = host;
     records.push(rec);
+    if (rec.direct) updateNative(rec);
   }
   rec.live = true;
-  const glass = rec.overlay;
-  const cap = Math.min(box[2], box[3]) / 2;
-  const radius = Math.min(cap, host.layer().cornerRadius() || 40);
   rec.win = win;
   rec.media = media;
   rec.box = box;
+  if (rec.direct) return;
+  // Flat or masked-only containers and a real blur need a child view.
+  // Let UIKit size it through flexibleWidth + flexibleHeight.
+  const glass = rec.overlay;
+  const cap = Math.min(box[2], box[3]) / 2;
+  const corner = host.layer().cornerRadius();
+  rec.rounded = corner > 0;
+  const radius = Math.min(cap, corner || 40);
   const geometry = box.join(",") + ":" + radius;
   if (rec.geometry !== geometry) {
-    glass.setFrame_(box);
-    glass.layer().setCornerRadius_(radius);
+    const frame = rec.geometry && readUI(glass, "frame");
+    if (!Array.isArray(frame) || !frame.every((n, i) => n === box[i])) glass.setFrame_(box);
+    matchCorners(glass, host, radius);
     rec.geometry = geometry;
   }
   applyTint(rec, tint);
@@ -206,20 +342,23 @@ function addGlass(host, box, mode, tint, win, media) {
 
 // Only use a background accessor if the controller actually implements it.
 // Blind valueForKey: lookups can raise exceptions on other system versions.
-function backgroundParents(win) {
+function backgroundParents(win, sender) {
   const list = [], root = win.rootViewController();
-  const queue = root ? [root] : [];
+  const queue = sender && !same(sender, root) ? [sender] : [];
+  if (root) queue.push(root);
   for (let i = 0; i < queue.length && i < 10; i++) {
     const vc = queue[i];
     if (/SystemApertureViewController$/.test(nameOf(vc))) {
-      for (const key of ["containerBackgroundParent", "_containerBackgroundParent"]) {
-        if (!vc.respondsToSelector_(key)) continue;
-        const bg = vc.call(key);
-        if (bg && bg.isDescendantOfView_(win)) list.push(bg);
-        break;
+      for (const key of ["containerBackgroundParent", "_containerBackgroundParent",
+        "getContainerBackgroundParent", "containerBackgroundView"]) {
+        const bg = readUI(vc, key);
+        if (bg && bg.isDescendantOfView_(win)) {
+          if (!list.some(v => same(v, bg))) list.push(bg);
+          break;
+        }
       }
     }
-    queue.push(...(vc.childViewControllers() || []));
+    if (vc !== sender || same(vc, root)) queue.push(...(vc.childViewControllers() || []));
   }
   return list;
 }
@@ -228,6 +367,35 @@ const namedDecor = /^_?SB(?:SystemAperture)?GainMapView$|^_?SBSystemAperture(?:C
 const skipTree = /(?:Label|Text|Button|Control$|ImageView|HostingView|ActivityView|IndicatorView|Privacy|Camera|Microphone|Glyph|RemoteView|Snapshot|IconView)/;
 const waveName = /(?:Waveform|Equalizer|AudioVisualizer)View$/i;
 const protectedContent = /Label|Text|Button|Control$|ImageView|Artwork|Privacy|Camera|Microphone|Glyph|Snapshot|IconView|Slider|Transport/i;
+const materialPart = /^(?:MTMaterialView|MTBackdropView|_UIBackdropView|UIVisualEffectView|_UIVisualEffect(?:Backdrop|Content|Subview|Filter|Tint|Host)View|_UIVisualEffectSubview)$/;
+
+// A dedicated system background can stay alive and change its own children
+// during a handoff. Muting this group also covers new material sublayers.
+// Never change alpha on the actual container or its player.
+function muteParent(view) {
+  try {
+    if (!view.respondsToSelector_("alpha") || !view.respondsToSelector_("setAlpha:")) {
+      hideDecoration(view);
+      return;
+    }
+    let rec = findRecord(view, "parent");
+    const current = view.alpha();
+    if (!Number.isFinite(current) || current < 0 || current > 1) return;
+    if (!rec && !current) return;
+    if (!rec) {
+      rec = { view, kind: "parent", alpha: current };
+      records.push(rec);
+    }
+    rec.live = true;
+    if (current > 0) {
+      rec.alpha = current;
+      view.setAlpha_(0);
+    }
+    // Prevent UIKit from interpolating the old black group's alpha back to 0.
+    const layer = view.layer();
+    if (layer.animationForKey_("opacity")) layer.removeAnimationForKey_("opacity");
+  } catch (_) { hideDecoration(view); }
+}
 
 // Only clear the backing of a recognized waveform. Individual equalizer bars
 // and artwork layers can legitimately be black and must never be recolored.
@@ -262,9 +430,8 @@ function waveBackings(wave, targets) {
   }
 }
 
-function clearWave(view) {
-  clearFill(view);
-  // A view with a transparent fill but opaque backing can still draw a black tile.
+function clearOpaque(view) {
+  // A transparent fill can still be composited onto an opaque backing.
   let rec = findRecord(view, "opaque");
   if (view.isOpaque()) {
     if (!rec) {
@@ -277,8 +444,13 @@ function clearWave(view) {
   if (rec) rec.live = true;
 }
 
+function clearWave(view) {
+  clearFill(view);
+  clearOpaque(view);
+}
+
 // Keep the old color via UIColor, never a borrowed CGColor across refreshes.
-function clearBlackLayer(layer, backdrop = false) {
+function clearBlackLayer(layer, backdrop = false, owner = null) {
   if (!layer) return;
   const rec = findRecord(layer, "layerFill");
   const cg = layer.backgroundColor();
@@ -286,7 +458,7 @@ function clearBlackLayer(layer, backdrop = false) {
   const color = Color.colorWithCGColor_(cg);
   if (!(backdrop ? blackBackdrop(color) : solidBlack(color))) return same(color, clear);
   if (rec) { rec.live = true; rec.color = color; }
-  else records.push({ kind: "layerFill", view: layer, color, live: true });
+  else records.push({ kind: "layerFill", view: layer, color, owner, live: true });
   layer.setBackgroundColor_(null);
   return true;
 }
@@ -309,9 +481,9 @@ function deepBacking(wave, lines) {
   }
 }
 
-function inspect(win, diagnostic, fixWave, backgroundOnly = false) {
-  const parents = backgroundParents(win);
-  const hosts = [], fills = [], decorations = [], lines = [], waves = [];
+function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null) {
+  const parents = backgroundParents(win, sender);
+  const hosts = [], fills = [], decorations = [], groups = [], lines = [], waves = [];
   const plates = [], waveRoots = [];
   const wantsMedia = !backgroundOnly && edge.style !== "Tắt" && edge.color === "Music Tint";
   const sharedMedia = {};
@@ -373,27 +545,40 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false) {
       if (content) { media(view, 0); return false; }
     }
     const known = namedDecor.test(name);
-    const parent = parents.some(p => same(p, view));
-    if (parent && !host && !content) fills.push(view);
+    const parent = parents.some(p => same(p, view)) ||
+      !!findRecord(view, "parent")?.controllerParent;
     const isBackground = background || parent || known;
     const subs = view.subviews() || [];
     const group = name === "SBFTouchPassThroughView" && subs.length === 4 &&
-      nameOf(subs[0]) === "MTMaterialView";
+      nameOf(subs[0]) === "MTMaterialView" && nameOf(subs[2]) === "UIView" &&
+      !subs[2].isUserInteractionEnabled() && fits(subs[2].bounds());
+    // Some builds expose no getter for the backdrop parent. A group that
+    // contains a gain map plus material and no content is also identifiable.
+    const structural = (name === "SBFTouchPassThroughView" || name === "UIView") &&
+      subs.length >= 2 && subs.length <= 6 && subs.some(v => namedDecor.test(nameOf(v))) &&
+      subs.some(v => materialPart.test(nameOf(v)));
     let pure = !host && !content && (known || parent || name === "UIView" ||
-      name === "SBFTouchPassThroughView" || name === "MTMaterialView");
+      name === "SBFTouchPassThroughView" || materialPart.test(name));
+    let materialOnly = false;
     for (let i = 0; i < subs.length && budget > 0; i++) {
       const ok = visit(subs[i], depth + 1, host || (inside && name === "UIView"),
         isBackground || legacy, group && i === 2);
+      if (group && i === 0) materialOnly = ok;
+      if (group && i === 2 && ok && materialOnly) groups.push(subs[0]);
       pure = pure && ok;
     }
     context = prior;
     if (budget <= 0 || !pure) return false;
+    if (parent || structural || (known && subs.length)) {
+      groups.push(view);
+      return true;
+    }
     // No positional match alone may hide a system view. Retain all content,
     // buttons, privacy indicators and unknown subtrees.
     const plain = name === "UIView" && !subs.length;
     const blackLeaf = plain && fits(view.bounds()) &&
       blackBackdrop(view.backgroundColor());
-    if (known || parent || (blackLeaf && (inside || isBackground)) ||
+    if (known || (blackLeaf && (inside || isBackground)) ||
         (legacy && plain && fits(view.bounds()) && !view.isUserInteractionEnabled())) {
       decorations.push(view);
     } else if (blackLeaf && !inside) {
@@ -444,18 +629,56 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false) {
       }
     }
   }
-  return { hosts, fills, decorations, lines, waves, waveRoots };
+  return { hosts, fills, decorations, groups, parents, lines, waves, waveRoots };
 }
 
 let windows = [], mode = "Original", tint = 25, diagnostic = false, fixWave = true, deepWave = true;
 let generation = 0, queued = false, dirty = false, source = null;
 let rediscover = false, switching = false, arriving = null, cachedFills = [];
+let fading = null;
 
 function active() {
   return !busy && enabled && mode !== "Original";
 }
 
+// A window that vanished from discovery can still be onscreen. Do not put
+// black paint back into it while the compositor finishes the app transition.
+function stillLeaving(rec) {
+  try {
+    if (!rec.win && !rec.owner && !rec.view.respondsToSelector_("window")) return false;
+    const win = rec.win || islandWindow(rec.owner || rec.view);
+    return !!win && !win.isHidden() && !windows.some(w => same(w, win));
+  } catch (_) { return false; }
+}
+
+function finishHandoff() {
+  const ticket = fading;
+  if (!ticket || ticket.scheduled) return;
+  ticket.scheduled = true;
+  const delays = [0.10, 0.20, 0.35, 0.50, 0.70];
+  function step() {
+    if (fading !== ticket || !active()) return;
+    if (!queued) {
+      try { repairKnown(); } catch (_) { /* the old window may have gone */ }
+    }
+    if (delays.length) { after(delays.shift(), step); return; }
+    fading = null;
+    if (!queued) {
+      busy = true;
+      try { sweep(false); }
+      finally { busy = false; }
+    }
+  }
+  after(delays.shift(), step);
+}
+
 function applyBackgrounds(result) {
+  for (const group of result.groups) {
+    muteParent(group);
+    const rec = findRecord(group, "parent");
+    if (rec && result.parents.some(v => same(v, group))) rec.controllerParent = true;
+  }
+  for (const host of result.hosts) clearHostShadow(host.view);
   for (const v of result.fills) clearBackdrop(v);
   for (const v of result.decorations) hideDecoration(v);
 }
@@ -502,11 +725,16 @@ function refresh(discover = false) {
     // plate black again while it is fading away underneath the new one.
     if (!switching) sweep(false);
     paintEdges();
-    const glass = records.find(r => r.kind === "glass");
-    const count = records.filter(r => r.kind === "hidden" || r.kind === "fill").length;
+    const current = records.filter(r => r.live);
+    const glass = current.find(r => r.kind === "glass");
+    const parents = current.filter(r => r.kind === "parent").length;
+    const shadows = current.filter(r => r.kind === "shadow").length;
+    const count = parents + current.filter(r => r.kind === "hidden" || r.kind === "fill").length;
+    const native = current.filter(r => r.kind === "glass" && r.direct).length;
     report((glass ? glass.type : mode) + " | windows=" + windows.length +
       " hosts=" + hosts.length + " backgrounds=" + count + " waveViews=" + waveViews +
-      (count ? "" : " | no background matched"));
+      " native=" + native + " parents=" + parents + " shadows=" + shadows +
+      (count || native ? "" : " | no background matched"));
     const layout = tree.join(" / ");
     if (diagnostic && layout !== lastTree) {
       for (let i = 0; i < tree.length; i += 6) log("[T-Glass] " + tree.slice(i, i + 6).join(" / "));
@@ -527,6 +755,7 @@ function configure() {
   const nextEdge = options();
   const changed = JSON.stringify(edge) !== JSON.stringify(nextEdge);
   const debug = !!pref("diagnostics");
+  if (debug && !diagnostic) lastReport = lastTree = "";
   const value = Number(pref("tint") ?? 25);
   tint = Number.isFinite(value) ? Math.max(0, Math.min(80, value)) : 25;
   // Reuse existing surfaces for all appearance controls. Only media tint may
@@ -541,6 +770,7 @@ function configure() {
     } catch (_) { /* rebuild if an old view disappeared */ }
   }
   generation++;
+  fading = null;
   queued = dirty = rediscover = switching = false;
   source = arriving = null;
   mode = ["Liquid Glass", "Glass Lite", "Transparent"].includes(next) ? next : "Original";
@@ -565,9 +795,20 @@ function repairKnown() {
   try {
     for (const view of cachedFills) if (islandWindow(view)) clearBackdrop(view);
     for (const r of records) {
-      if (r.kind === "hidden" && r.view.isHidden() === false &&
-          namedDecor.test(nameOf(r.view)) && islandWindow(r.view) &&
-          !(r.view.subviews() || []).length) r.view.setHidden_(true);
+      if (r.live && r.kind === "parent" && islandWindow(r.view) && r.view.alpha() > 0) muteParent(r.view);
+      if (r.live && r.kind === "glass" && islandWindow(r.view)) clearHostShadow(r.view);
+      if (r.kind !== "hidden" || !r.live || r.view.isHidden()) continue;
+      const type = nameOf(r.view);
+      if (namedDecor.test(type) && islandWindow(r.view) && !(r.view.subviews() || []).length) {
+        r.view.setHidden_(true);
+      } else if (type === "UIView" && r.plateWindow && same(islandWindow(r.view), r.plateWindow) &&
+          !r.view.isUserInteractionEnabled() && blackBackdrop(r.view.backgroundColor()) &&
+          !(r.view.subviews() || []).length) {
+        const frame = r.view.convertRect_toView_(r.view.bounds(), r.plateWindow);
+        const [x, y, w, h] = frame;
+        if (fits(frame) && Math.abs(x + w / 2 - r.cx) <= 3 && Math.abs(y + h / 2 - r.cy) <= 3)
+          r.view.setHidden_(true);
+      }
     }
   } finally { busy = false; }
 }
@@ -575,17 +816,18 @@ function repairKnown() {
 // App handoffs can swap the idle pill and the player before another layout.
 // Do one background-only pass in the callback, before returning to UIKit.
 // Keep the existing glass and media until the normal settled pass.
-function handoff(win, reason) {
+function handoff(win, reason, sender = null) {
   if (!active()) return;
   const fresh = win && !same(arriving, win) && !windows.some(w => same(w, win));
   if (fresh) arriving = win;
   const content = reason === "player" || reason === "idle";
+  if (content || fresh || reason === "appear" || reason === "visible") fading = {};
   if (content || fresh || !win) rediscover = true;
-  if (!switching || content || fresh) {
+  if (!switching || content || fresh || sender) {
     busy = true;
     try {
       const targets = arriving ? windows.concat([arriving]) : windows;
-      for (const w of targets) applyBackgrounds(inspect(w, false, false, true));
+      for (const w of targets) applyBackgrounds(inspect(w, false, false, true, sender));
       if (diagnostic) log("[T-Glass] handoff " + reason + " windows=" + targets.length);
     } catch (_) { rediscover = true; }
     finally { busy = false; }
@@ -626,6 +868,7 @@ function layoutChanged(view) {
     const retry = arriving && !windows.some(w => same(w, arriving));
     arriving = null;
     refresh(needsDiscovery() || !!retry);
+    finishHandoff();
   }
   after(0.02, () => {
     if (ticket !== generation) return;
@@ -659,7 +902,7 @@ watch(WINDOW, "setHidden:", (win, hide) => {
 });
 for (const selector of ["viewWillAppear:", "viewDidAppear:"]) {
   watch("SBSystemApertureViewController", selector, controller => {
-    handoff(islandWindow(readUI(controller, "viewIfLoaded")), "appear");
+    handoff(islandWindow(readUI(controller, "viewIfLoaded")), "appear", controller);
   });
 }
 try {
@@ -671,7 +914,7 @@ try {
       activity = !!hasContent;
       if ((changed || !queued) && active()) {
         const reason = changed ? (activity ? "player" : "idle") : "content";
-        try { handoff(islandWindow(readUI(vc, "viewIfLoaded")), reason); }
+        try { handoff(islandWindow(readUI(vc, "viewIfLoaded")), reason, vc); }
         catch (_) { layoutChanged(null); }
       }
       return result;
@@ -716,9 +959,17 @@ for (const type of [CONTAINER, CONTENT]) {
   try {
     if (cls(type)) hook(type, "setBackgroundColor:", (view, orig, color) => {
       let suppress = false;
+      let direct;
       if (active()) try {
         if (nameOf(view) === type && islandWindow(view)) {
-          if (blackBackdrop(color)) {
+          const surface = type === CONTAINER && findRecord(view, "glass");
+          if (surface && surface.direct) {
+            surface.original = color;
+            if (!color || same(color, clear) || blackBackdrop(color)) {
+              direct = surface;
+              suppress = true;
+            }
+          } else if (blackBackdrop(color)) {
             rememberFill(view, color);
             suppress = true;
           } else {
@@ -729,10 +980,11 @@ for (const type of [CONTAINER, CONTENT]) {
         }
       } catch (_) {}
       if (!suppress) return orig();
-      const result = orig(clear);
+      const replacement = direct ? direct.applied : clear;
+      const result = orig(replacement);
       try {
         busy = true;
-        if (blackBackdrop(view.backgroundColor())) view.setBackgroundColor_(clear);
+        if (!same(view.backgroundColor(), replacement)) view.setBackgroundColor_(replacement);
         finishBlackFade(view.layer());
       } catch (_) {}
       finally { busy = false; }

@@ -1,16 +1,28 @@
-# T-Glass 0.4.1 cho jinsb
+# T-Glass 0.5.0 cho jinsb
 
-T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Bản này dùng trực tiếp viền của lớp nền Glass Lite cho cả ba kiểu nền. T-Glass giữ nguyên sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
+T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Bản 0.5.0 ưu tiên dùng khung của iOS để nền và viền đi cùng chuyển động của Island. T-Glass giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Bản 0.4.1 đã được kiểm tra bằng mô phỏng. Chưa xác nhận trên iPhone thật rằng mọi khung hình chuyển ứng dụng đều hết chớp đen.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã kiểm tra bằng mô phỏng JavaScript. Chưa đo độ mượt hoặc xác nhận hết vệt đen trên SE 3 thật.
 
 ## Nền Island khi vào ứng dụng nhạc và trở về
 
-0.4.1 xử lý nền ngay khi Island chuyển giữa trình phát thu gọn và trạng thái trống. Gói theo dõi cả lớp nền được tạo muộn và giữ nền của cửa sổ cũ trong suốt khi chuyển cảnh. Phần sửa này tự hoạt động với cả ba kiểu nền, kể cả khi tắt **Ẩn khi Island trống**. Năm hiệu ứng và các thiết lập đã lưu từ 0.4.0 vẫn giữ nguyên.
+- Với **Glass Lite** và **Transparent**, nếu khung gốc có góc bo sẵn và không có viền riêng, gói đặt màu nền và viền trực tiếp lên khung đó. iOS điều khiển kích thước, vị trí, góc bo và chuyển động mở rộng, thu nhỏ.
+- Với **Liquid Glass** hoặc khi khung không phù hợp, T-Glass dùng một lớp con tự co giãn. Nếu UIKit cung cấp cấu hình góc bo của Island, lớp này dùng cùng cấu hình.
+- T-Glass chỉnh độ trong suốt của nhóm nền hệ thống khi nhận diện được riêng nhóm đó. Bóng đen, màu nền của khung và lớp phủ lúc chuyển ứng dụng được xử lý riêng. T-Glass không hạ độ sáng của toàn bộ trình phát.
+- Khi hai cửa sổ giao nhau, T-Glass trì hoãn việc trả màu đen cho cửa sổ đang mờ đi. Sau lúc đổi ứng dụng, gói kiểm tra lại các lớp đã biết năm lần trong khoảng hai giây rồi dừng. Phần kiểm tra này không quét lại toàn bộ giao diện.
 
 Để kiểm tra, phát nhạc rồi về màn hình chính. Chạm một lần lên Island để mở ứng dụng đang phát, sau đó bấm Home để quay lại. Thử lại vài lần, kể cả khi quay lại ngay. Nếu khó phân biệt nền đen với màu kính đã chọn, thử **Transparent** với **Độ tối nền** ở 0% trên hình nền sáng.
 
-Nếu còn chớp đen, bật **Ghi log chẩn đoán**, thực hiện lại hai thao tác trên và xem các dòng `[T-Glass] handoff`. Các dấu `idle` và `player` tương ứng với lúc hệ thống báo Island trống và có nội dung. Ảnh chụp tạm thời do hệ thống tạo trong lúc chuyển ứng dụng nằm ngoài phần nền mà T-Glass chỉnh sửa.
+Nếu còn chớp đen, bật **Ghi log chẩn đoán**, thực hiện lại hai thao tác trên và xem các dòng `[T-Glass]`. Các dấu `idle` và `player` tương ứng với lúc hệ thống báo Island trống và có nội dung. Ảnh chụp tạm thời do hệ thống tạo trong lúc chuyển ứng dụng nằm ngoài phần nền mà T-Glass chỉnh sửa.
+
+| Trong log | Ý nghĩa |
+| --- | --- |
+| `native=1` | Một khung dùng màu và viền trực tiếp của iOS. |
+| `native=0` | Gói đang dùng lớp kính riêng hoặc chưa tìm được khung. Kiểm tra thêm `hosts`. |
+| `parents` | Số nhóm nền riêng mà T-Glass đã đặt độ đục về 0. |
+| `shadows` | Số bóng đen của khung đã được tắt. |
+
+Chọn **Original** để trả lại màu, viền và bóng ban đầu. Nếu đóng jinsb đột ngột, một số thay đổi có thể còn trên màn hình cho tới khi iOS tạo lại Island.
 
 ## Cập nhật
 
@@ -47,13 +59,12 @@ Từ 0.3.0 lên 0.4.0, kiểu viền cũ được thay bằng **Tĩnh**. Các t�
 - Đường viền dùng `borderColor` và `borderWidth` ngay trên nền hiện có. Khi Island đổi kích thước, UIKit tự co giãn viền. Màu và độ dày được đặt trước khi gắn chuyển động.
 - Core Animation chạy hiệu ứng khi jinsb hỗ trợ. Nếu không truyền được giá trị động, gói chuyển sang cập nhật trực tiếp, tối đa 8 lần mỗi giây. Chế độ dự phòng có thể kém mượt hơn.
 - Kéo thanh chỉnh cập nhật viền ngay và gom thao tác dựng lại chuyển động. **Tĩnh** với màu cố định và **Tắt** không cần bộ hẹn giờ cho viền. Khi iOS báo nguồn điện thấp hoặc màn hình tắt, gói dừng chuyển động và giữ viền tĩnh.
-- **Glass Lite** dùng lớp màu nhẹ. **Transparent** ở độ tối 0% cho nền trong suốt. **Liquid Glass** dùng vật liệu UIKit nếu có, nếu thiếu thì dùng Glass Lite.
+- **Glass Lite** và **Transparent** đều dùng màu nền nhẹ theo thanh **Độ tối nền**. Đặt về 0% để bỏ màu nền. **Liquid Glass** dùng vật liệu UIKit nếu có, nếu thiếu thì dùng Glass Lite.
 - **Ẩn khi Island trống** chỉ ẩn phần trang trí của T-Glass khi hệ thống báo không có nội dung. Phần xử lý nền đen quanh sóng nhạc giữ nguyên từ 0.3.0.
-- Chọn **Original** hoặc tắt gói trước khi gỡ. Nếu đóng đột ngột, một số màu nền có thể chưa trở về ban đầu cho đến khi iOS dựng lại giao diện.
 
 ## Nếu viền chưa hiện
 
-Kiểm tra phiên bản 0.4.1 có mục **Kiểu viền**. Thử lại bằng viền **Tĩnh** màu **Red** và tắt **Ẩn khi Island trống**. Nếu có màu nhưng không chuyển động, kiểm tra chế độ nguồn điện thấp. Bật **Ghi log chẩn đoán** rồi đổi kiểu viền để xem các dòng `[T-Glass]`.
+Kiểm tra phiên bản 0.5.0 có mục **Kiểu viền**. Thử lại bằng viền **Tĩnh** màu **Red** và tắt **Ẩn khi Island trống**. Nếu có màu nhưng không chuyển động, kiểm tra chế độ nguồn điện thấp. Bật **Ghi log chẩn đoán** rồi đổi kiểu viền để xem các dòng `[T-Glass]`.
 
 - `windows=0` hoặc `hosts=0` cho biết gói chưa tìm thấy cửa sổ hoặc khung nền thích hợp.
 - `Core Animation` hoặc `direct` mô tả cách gói yêu cầu hiệu ứng. Log không xác nhận hình ảnh thực tế.
@@ -74,6 +85,6 @@ Bộ kiểm tra dùng chính gói JSON đã đóng gói trong mô hình giao di�
 
 ## Ghi công
 
-- Huy Nguyễn (34306) phát triển [jinsb](https://github.com/34306/jinsb), [mineland](https://github.com/34306/mineland/releases) và [ShimaStyle](https://github.com/34306/ShimaStyle). T-Glass là gói độc lập, lấy cảm hứng từ cách xử lý nền Island trong hai dự án này.
+- Huy Nguyễn (34306) phát triển [jinsb](https://github.com/34306/jinsb), [mineland](https://github.com/34306/mineland/blob/main/Tweak.xm) và [ShimaStyle](https://github.com/34306/ShimaStyle/blob/main/Tweak.x). Mineland chỉnh độ trong suốt của nhóm nền. ShimaStyle gắn nền tùy chỉnh vào khung Island. T-Glass là gói độc lập viết cho API JavaScript của jinsb.
 - Tham khảo bố cục từ [TransparentIsland của khanhduytran0](https://gist.github.com/khanhduytran0/f4b133c715c96a10188012dd953a5f7d), [VisibleIsland](https://github.com/ethxnn88/VisibleIsland) và [DynamicNotLand](https://github.com/verygenericname/DynamicNotLand).
 - [Hướng dẫn gói jinsb](https://github.com/34306/jinsb/tree/main/source_template) và [UIGlassEffect của Apple](https://developer.apple.com/documentation/uikit/uiglasseffect).

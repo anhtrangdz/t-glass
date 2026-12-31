@@ -4,13 +4,13 @@
     {
       "id": "io.github.anhtrangdz.tglass",
       "name": "T-Glass",
-      "version": "0.4.1",
+      "version": "0.5.0",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Xử lý nền đen khi mở ứng dụng nhạc từ Island và quay về màn hình chính. Giữ 5 hiệu ứng viền cho SE 3 đã bật Island. Cảm hứng từ mineland của Huy Nguyễn (34306).",
-      "file": "packages/io.github.anhtrangdz.tglass-0.4.1.json",
-      "sha256": "b85f627bcf02f00cb3c850e789351f0cefa489c43c0f79aad4384174ed52122a"
+      "description": "Ưu tiên chỉnh nền và viền trực tiếp trên Dynamic Island để chuyển động theo iOS. Giữ 5 hiệu ứng viền. Dành cho SE 3 đã bật Island. Cảm hứng từ mineland của Huy Nguyễn (34306).",
+      "file": "packages/io.github.anhtrangdz.tglass-0.5.0.json",
+      "sha256": "a0189bb1c8fc989dd0724ab69fd41b5283ae50fd367d1c6851997ba7688d0ccb"
     }
   ]
 }
