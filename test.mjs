@@ -97,6 +97,13 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
     NSProcessInfo: opts.power,
     SBSystemApertureContainerView: {},
     SBSystemApertureController: {},
+    SBSystemApertureWindow: {},
+    SBSystemApertureViewController: {},
+    _SBSystemApertureContainerViewContentView: {},
+    _SBSystemApertureMagiciansCurtainView: {},
+    _SBSystemApertureGainMapView: {},
+    _SBSystemApertureBackgroundView: {},
+    _SBSystemApertureContainerBackgroundView: {},
     CALayer: { layer: () => ({
       setBorderColor_(c) { this.c = c; },
       valueForKey_(key) {
@@ -811,4 +818,257 @@ test('changing style or disabling during a drag cannot restore a previous animat
   f.queue.shift().fn();
   assert.equal(animation(surface), undefined);
   assert.equal(f.host.children.length, 1);
+});
+
+const curtainName = '_SBSystemApertureMagiciansCurtainView';
+function setActivity(f, playing, original = () => {}, vc = null) {
+  return f.hooks.get('SBSystemApertureController:systemApertureViewController:containsAnyContent:')(
+    null, original, vc, playing
+  );
+}
+function drain(f) {
+  let turns = 0;
+  while (f.queue.length) {
+    assert.ok(++turns < 20, 'transition should settle without continuous polling');
+    f.queue.shift().fn();
+  }
+}
+
+test('player to idle and back clears black in the same callback, before any timer', () => {
+  for (const mode of ['Glass Lite', 'Transparent', 'Liquid Glass']) {
+    const f = fixture(mode);
+    const surface = select(f, 'Cực quang', { wave: false, minimal: false });
+    const originalAnimation = animation(surface);
+    const album = new View('UIImageView');
+    album.fill = black;
+    f.content.insertSubview_atIndex_(album, 0);
+    const curtain = new View(curtainName);
+    f.win.insertSubview_atIndex_(curtain, 0);
+    for (const active of [true, false, true, false, true]) {
+      const before = f.searches, mediaScans = f.content.scans;
+      const ret = setActivity(f, active, () => {
+        f.host.fill = f.content.fill = black;
+        curtain.hidden = f.gain.hidden = false;
+        return 'original result';
+      });
+      assert.equal(ret, 'original result');
+      assert.equal(f.host.fill, clear);
+      assert.equal(f.content.fill, clear);
+      assert.equal(f.gain.hidden, true);
+      assert.equal(curtain.hidden, true);
+      assert.equal(f.searches, before);
+      assert.equal(f.content.scans, mediaScans);
+      assert.equal(album.fill, black);
+      assert.equal(f.host.children[0], surface);
+      assert.equal(animation(surface), originalAnimation);
+      drain(f);
+      assert.equal(f.searches, before + 1);
+      assert.equal(animation(surface), originalAnimation);
+    }
+    f.toggle(false);
+    assert.equal(curtain.hidden, false);
+    assert.equal(f.content.fill, black);
+    assert.equal(f.host.fill, black);
+  }
+});
+
+test('rapid tap, back and tap coalesce discovery but each switch clears its new plate', () => {
+  const f = fixture('Glass Lite');
+  const before = f.searches;
+  for (let i = 0; i < 12; i++) {
+    const plate = new View('UIView');
+    plate.interactive = false;
+    plate.fill = black;
+    f.win.insertSubview_atIndex_(plate, 0);
+    f.host.fill = black;
+    setActivity(f, !!(i % 2));
+    assert.equal(plate.hidden, true);
+    assert.equal(f.host.fill, clear);
+    assert.equal(f.queue.length, 1);
+    plate.removeFromSuperview();
+  }
+  drain(f);
+  assert.equal(f.searches, before + 1);
+  assert.equal(f.host.children.length, 2);
+  assert.equal(f.interval, 20);
+});
+
+test('new window is protected before window discovery and after a stale layout callback', () => {
+  const f = fixture('Transparent');
+  const newContent = new View(f.content.type), newHost = new View(f.host.type, [newContent]);
+  const newWin = new View(f.win.type, [new View(curtainName), newHost]);
+  newHost.fill = newContent.fill = black;
+  const controller = new View('SBSystemApertureViewController');
+  controller.viewIfLoaded = () => newHost;
+  f.windows.splice(0, 1, newWin);
+  setActivity(f, false, () => {}, controller);
+  assert.equal(newHost.fill, clear);
+  assert.equal(newContent.fill, clear);
+  assert.equal(newWin.children[0].hidden, true);
+  f.hooks.get(f.host.type + ':layoutSubviews')(f.host, () => {});
+  drain(f);
+  assert.equal(newHost.children.length, 2);
+  assert.equal(f.gain.hidden, false);
+  assert.equal(f.host.children.length, 1);
+});
+
+test('a hidden or newly attached black curtain cannot flash and controls remain untouched', () => {
+  const f = fixture('Glass Lite');
+  for (const type of [curtainName, '_SBGainMapView', '_SBSystemApertureGainMapView', '_SBSystemApertureBackgroundView']) {
+    const moved = f.hooks.get(type + ':didMoveToWindow');
+    const show = f.hooks.get(type + ':setHidden:');
+    const plate = new View(type);
+    f.win.insertSubview_atIndex_(plate, 0);
+    moved(plate, () => {});
+    assert.equal(plate.hidden, true);
+    const hidden = new View(type);
+    hidden.hidden = true;
+    f.win.insertSubview_atIndex_(hidden, 0);
+    show(hidden, (value = false) => hidden.setHidden_(value), false);
+    assert.equal(hidden.hidden, true);
+    for (const child of ['SBPrivacyIndicatorView', 'UIButton', 'UIImageView', 'UnknownWidget']) {
+      const mixed = new View(type, [new View(child)]);
+      f.win.insertSubview_atIndex_(mixed, 0);
+      moved(mixed, () => {});
+      show(mixed, (value = false) => mixed.setHidden_(value), false);
+      assert.equal(mixed.hidden, false);
+    }
+    const foreign = new View(type);
+    new View('UIWindow', [foreign]);
+    moved(foreign, () => {});
+    show(foreign, (value = false) => foreign.setHidden_(value), false);
+    assert.equal(foreign.hidden, false);
+    drain(f);
+    assert.equal(plate.hidden, true);
+    assert.equal(hidden.hidden, true);
+  }
+  f.toggle(false);
+  for (const view of f.win.children) assert.equal(view.hidden, false);
+});
+
+test('layout-free repaints of a black or fading black container are suppressed in both directions', () => {
+  const f = fixture();
+  const faded = { isEqual_: v => v === faded, toString: () => 'UIExtendedSRGBColorSpace 0 0 0 0.45' };
+  const red = { isEqual_: v => v === red, toString: () => 'UIExtendedSRGBColorSpace 1 0 0 1' };
+  for (const view of [f.host, f.content]) {
+    const setter = f.hooks.get(view.type + ':setBackgroundColor:');
+    const foreign = new View(view.type);
+    new View('UIWindow', [foreign]);
+    for (const color of [black, faded, red, null, black]) {
+      setter(view, (v = color) => view.setBackgroundColor_(v), color);
+      assert.equal(view.fill, color === black || color === faded ? clear : color);
+      setter(foreign, (v = color) => foreign.setBackgroundColor_(v), color);
+      assert.equal(foreign.fill, color);
+    }
+  }
+  assert.equal(f.queue.length, 0);
+  f.prefs.mode = 'Original';
+  f.change();
+  assert.equal(f.host.fill, black);
+  assert.equal(f.content.fill, black);
+  const setter = f.hooks.get(f.host.type + ':setBackgroundColor:');
+  setter(f.host, (v = faded) => f.host.setBackgroundColor_(v), faded);
+  assert.equal(f.host.fill, faded);
+});
+
+test('only the black presentation fade is removed, independent layer colors restore on disable', () => {
+  const f = fixture();
+  const backing = new View('CALayer');
+  backing.fill = 1;
+  backing.presentationLayer = () => ({ backgroundColor: () => 1 });
+  backing.animations = { backgroundColor: {}, position: {}, bounds: {}, opacity: {} };
+  f.content.layer = () => backing;
+  setActivity(f, false);
+  assert.equal(backing.fill, null);
+  assert.deepEqual(Object.keys(backing.animations), ['position', 'bounds', 'opacity']);
+  backing.animations.backgroundColor = {};
+  backing.presentationLayer = () => ({ backgroundColor: () => 2 });
+  setActivity(f, true);
+  assert.ok(backing.animations.backgroundColor);
+  f.toggle(false);
+  drain(f);
+  assert.equal(backing.fill, 1);
+  assert.equal(f.gain.hidden, false);
+});
+
+test('a centered plate survives a missing host, but stops matching after it moves', () => {
+  const f = fixture('Transparent');
+  const plate = new View('UIView');
+  plate.fill = black;
+  plate.interactive = false;
+  f.win.insertSubview_atIndex_(plate, 0);
+  f.tick();
+  assert.equal(plate.hidden, true);
+  f.host.removeFromSuperview();
+  plate.hidden = false;
+  plate.position = [16, 3, 90, 30];
+  setActivity(f, false);
+  assert.equal(plate.hidden, true);
+  drain(f);
+  assert.equal(plate.hidden, true);
+  plate.position = [120, 3, 90, 30];
+  f.tick();
+  assert.equal(plate.hidden, false);
+});
+
+test('the outgoing player does not turn black while its window is still fading out', () => {
+  const f = fixture('Glass Lite');
+  const incoming = new View(f.host.type);
+  const win = new View(f.win.type, [incoming]);
+  f.host.fill = incoming.fill = black;
+  f.windows.splice(0, 1, win);
+  f.hooks.get(f.win.type + ':setHidden:')(win, () => {}, false);
+  assert.equal(incoming.fill, clear);
+  assert.equal(f.host.fill, clear);
+  f.queue.shift().fn();
+  assert.equal(incoming.fill, clear);
+  assert.equal(f.gain.hidden, true);
+  assert.equal(f.host.fill, clear);
+  drain(f);
+  assert.equal(f.gain.hidden, false);
+  assert.equal(f.host.fill, black);
+  assert.equal(incoming.fill, clear);
+  assert.equal(incoming.children.length, 1);
+});
+
+test('late attachment, delayed window enumeration and a repaint after settlement', () => {
+  const f = fixture('Glass Lite');
+  setActivity(f, false);
+  const incoming = new View(f.host.type);
+  const win = new View(f.win.type, [incoming]);
+  const attach = f.hooks.get(incoming.type + ':didMoveToWindow');
+  attach(incoming, () => { incoming.fill = black; });
+  assert.equal(incoming.fill, clear);
+  f.queue.shift().fn(); // the arriving window has not been listed yet
+  assert.equal(incoming.fill, clear);
+  f.windows.splice(0, 1, win);
+  const content = new View(f.content.type);
+  incoming.insertSubview_atIndex_(content, 0);
+  f.hooks.get(content.type + ':didMoveToWindow')(content, () => { content.fill = black; });
+  assert.equal(content.fill, clear);
+  drain(f);
+  assert.equal(incoming.children.length, 2);
+  const setter = f.hooks.get(content.type + ':setBackgroundColor:');
+  setter(content, () => { content.fill = black; }, black); // bridge ignores replacement argument
+  assert.equal(content.fill, clear);
+  setter(content, () => { content.fill = clear; }, clear);
+  f.toggle(false);
+  assert.equal(content.fill, clear);
+  assert.equal(incoming.fill, black);
+});
+
+test('late view appearance alone is sufficient even when the activity callback is missing', () => {
+  const f = fixture('Transparent');
+  const vc = new View('SBSystemApertureViewController');
+  vc.viewIfLoaded = () => f.host;
+  for (const selector of ['viewWillAppear:', 'viewDidAppear:']) {
+    f.hooks.get(vc.type + ':' + selector)(vc, () => { f.host.fill = black; });
+    assert.equal(f.host.fill, clear);
+    drain(f);
+  }
+  const plate = new View(curtainName);
+  f.win.insertSubview_atIndex_(plate, 0);
+  f.hooks.get(curtainName + ':setHidden:')(plate, () => { plate.hidden = false; }, false);
+  assert.equal(plate.hidden, true);
+  assert.equal(f.searches, 1);
 });

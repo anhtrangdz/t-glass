@@ -3,6 +3,11 @@
 const WINDOW = "SBSystemApertureWindow";
 const CONTAINER = "SBSystemApertureContainerView";
 const CONTENT = "_SBSystemApertureContainerViewContentView";
+const CURTAIN = "_SBSystemApertureMagiciansCurtainView";
+const backdropTypes = [
+  "_SBGainMapView", "_SBSystemApertureGainMapView", CURTAIN,
+  "_SBSystemApertureBackgroundView", "_SBSystemApertureContainerBackgroundView"
+];
 const TAG = 0x54474c53;
 const Color = cls("UIColor");
 const black = Color.blackColor(), clear = Color.clearColor();
@@ -61,16 +66,21 @@ function findRecord(view, kind) {
   return records.find(r => r.kind === kind && same(r.view, view));
 }
 
-function hideDecoration(view) {
+function rememberHidden(view) {
   let rec = findRecord(view, "hidden");
-  const hidden = view.isHidden();
   if (!rec) {
-    if (hidden) return;
     whenGone(view, "setHidden:", 0);
     rec = { kind: "hidden", view };
     records.push(rec);
   }
   rec.live = true;
+  return rec;
+}
+
+function hideDecoration(view) {
+  const hidden = view.isHidden();
+  if (hidden && !findRecord(view, "hidden")) return;
+  rememberHidden(view);
   if (!hidden) view.setHidden_(true);
 }
 
@@ -80,18 +90,58 @@ function solidBlack(color) {
   return /^UI(?:Extended)?(?:GrayColorSpace 0|SRGBColorSpace 0 0 0) 1$/.test(String(color));
 }
 
-// A container can draw its own fill. Never hide it or change its alpha.
-function clearFill(view) {
+// A fade during an app switch can briefly use translucent black. Only accept
+// it on the Island's own background, never on media or on our tinted surface.
+function blackBackdrop(color) {
+  if (solidBlack(color)) return true;
+  if (!color || same(color, clear)) return false;
+  const match = /^UI(?:Extended)?(?:GrayColorSpace 0|SRGBColorSpace 0 0 0|DisplayP3ColorSpace 0 0 0) ([\d.]+)$/.exec(String(color));
+  return !!match && Number(match[1]) > 0 && Number(match[1]) <= 1;
+}
+
+function rememberFill(view, color) {
   let rec = findRecord(view, "fill");
-  const color = view.backgroundColor();
-  if (rec && same(color, clear)) { rec.live = true; return; }
-  if (!solidBlack(color)) return;
   if (!rec) {
-    rec = { kind: "fill", view, color };
+    rec = { kind: "fill", view };
     records.push(rec);
   }
+  rec.color = color;
   rec.live = true;
+}
+
+function clearFill(view, backdrop = false) {
+  const color = view.backgroundColor();
+  if (same(color, clear)) {
+    const rec = findRecord(view, "fill");
+    if (rec) rec.live = true;
+    return;
+  }
+  if (!(backdrop ? blackBackdrop(color) : solidBlack(color))) return;
+  rememberFill(view, color);
   view.setBackgroundColor_(clear);
+}
+
+// During a crossfade the presentation layer can still be black after UIKit
+// has cleared the model value. Preserve all position, mask and size animations.
+function finishBlackFade(layer) {
+  try {
+    if (!layer.animationForKey_("backgroundColor")) return;
+    const shown = layer.presentationLayer();
+    const cg = shown && shown.backgroundColor();
+    if (cg && blackBackdrop(Color.colorWithCGColor_(cg))) layer.removeAnimationForKey_("backgroundColor");
+  } catch (_) { /* optional presentation-layer access */ }
+}
+
+function clearBackdrop(view) {
+  clearFill(view, true);
+  // The backing layer can be repainted independently of the UIView.
+  try {
+    const color = view.backgroundColor();
+    if (!color || same(color, clear)) {
+      const layer = view.layer();
+      if (clearBlackLayer(layer, true)) finishBlackFade(layer);
+    }
+  } catch (_) { /* some bridges expose only the UIView color */ }
 }
 
 function newSurface(mode) {
@@ -174,7 +224,7 @@ function backgroundParents(win) {
   return list;
 }
 
-const namedDecor = /^_?SB(?:SystemAperture)?GainMapView$|^_?SBSystemAperture(?:Container)?BackgroundView$/;
+const namedDecor = /^_?SB(?:SystemAperture)?GainMapView$|^_?SBSystemAperture(?:Container)?BackgroundView$|^_SBSystemApertureMagiciansCurtainView$/;
 const skipTree = /(?:Label|Text|Button|Control$|ImageView|HostingView|ActivityView|IndicatorView|Privacy|Camera|Microphone|Glyph|RemoteView|Snapshot|IconView)/;
 const waveName = /(?:Waveform|Equalizer|AudioVisualizer)View$/i;
 const protectedContent = /Label|Text|Button|Control$|ImageView|Artwork|Privacy|Camera|Microphone|Glyph|Snapshot|IconView|Slider|Transport/i;
@@ -227,18 +277,18 @@ function clearWave(view) {
   if (rec) rec.live = true;
 }
 
-// A waveform can carry a black CALayer even if UIView.backgroundColor is nil.
 // Keep the old color via UIColor, never a borrowed CGColor across refreshes.
-function clearWaveLayer(layer) {
+function clearBlackLayer(layer, backdrop = false) {
   if (!layer) return;
   const rec = findRecord(layer, "layerFill");
   const cg = layer.backgroundColor();
-  if (!cg) { if (rec) rec.live = true; return; }
+  if (!cg) { if (rec) rec.live = true; return true; }
   const color = Color.colorWithCGColor_(cg);
-  if (!solidBlack(color)) return;
-  if (rec) rec.live = true;
+  if (!(backdrop ? blackBackdrop(color) : solidBlack(color))) return same(color, clear);
+  if (rec) { rec.live = true; rec.color = color; }
   else records.push({ kind: "layerFill", view: layer, color, live: true });
   layer.setBackgroundColor_(null);
+  return true;
 }
 
 function deepBacking(wave, lines) {
@@ -255,15 +305,15 @@ function deepBacking(wave, lines) {
     if (key === "artworkDimLayer" && !(layer.sublayers() || []).length &&
         layer.superlayer() && !same(layer, wave.layer())) {
       hideDecoration(layer);
-    } else clearWaveLayer(layer);
+    } else clearBlackLayer(layer);
   }
 }
 
-function inspect(win, diagnostic, fixWave) {
+function inspect(win, diagnostic, fixWave, backgroundOnly = false) {
   const parents = backgroundParents(win);
   const hosts = [], fills = [], decorations = [], lines = [], waves = [];
   const plates = [], waveRoots = [];
-  const wantsMedia = edge.style !== "Tắt" && edge.color === "Music Tint";
+  const wantsMedia = !backgroundOnly && edge.style !== "Tắt" && edge.color === "Music Tint";
   const sharedMedia = {};
   let context = sharedMedia;
   let budget = 80, mediaBudget = 40;
@@ -324,6 +374,7 @@ function inspect(win, diagnostic, fixWave) {
     }
     const known = namedDecor.test(name);
     const parent = parents.some(p => same(p, view));
+    if (parent && !host && !content) fills.push(view);
     const isBackground = background || parent || known;
     const subs = view.subviews() || [];
     const group = name === "SBFTouchPassThroughView" && subs.length === 4 &&
@@ -341,7 +392,7 @@ function inspect(win, diagnostic, fixWave) {
     // buttons, privacy indicators and unknown subtrees.
     const plain = name === "UIView" && !subs.length;
     const blackLeaf = plain && fits(view.bounds()) &&
-      solidBlack(view.backgroundColor());
+      blackBackdrop(view.backgroundColor());
     if (known || parent || (blackLeaf && (inside || isBackground)) ||
         (legacy && plain && fits(view.bounds()) && !view.isUserInteractionEnabled())) {
       decorations.push(view);
@@ -356,10 +407,20 @@ function inspect(win, diagnostic, fixWave) {
   // A compact player can keep its waveform beside the container. Do not
   // share a media source between unrelated activities in a split Island.
   if (hosts.length === 1) hosts[0].media = { ...sharedMedia, ...hosts[0].media };
-  if (plates.length && hosts.length) {
+  if (plates.length) {
     const inWindow = v => v.convertRect_toView_(v.bounds(), win);
     const boxes = hosts.map(h => inWindow(h.view));
     for (const { view, first } of plates) {
+      // A previously matched plate can outlive its host for a few frames.
+      // Keep it covered only while it is still the same centered decoration.
+      if (!boxes.length && !view.isUserInteractionEnabled()) {
+        const rec = findRecord(view, "hidden");
+        if (rec && same(rec.plateWindow, win)) {
+          const [x, y, w, h] = inWindow(view);
+          if (Math.abs(x + w / 2 - rec.cx) <= 3 && Math.abs(y + h / 2 - rec.cy) <= 3)
+            decorations.push(view);
+        }
+      }
       if (first >= boxes.length) continue;
       const frame = inWindow(view);
       if (fits(frame) && boxes.some((box, i) => {
@@ -370,7 +431,17 @@ function inspect(win, diagnostic, fixWave) {
         return h >= 16 && h <= 52 && w >= h * 1.8 && w < box[2] && h <= box[3] + 2 &&
           Math.abs(x + w / 2 - box[0] - box[2] / 2) <= 3 &&
           Math.abs(y + h / 2 - box[1] - box[3] / 2) <= 3 && !view.isUserInteractionEnabled();
-      })) decorations.push(view);
+      })) {
+        decorations.push(view);
+        if (!view.isUserInteractionEnabled()) {
+          const rec = findRecord(view, "hidden") || (!view.isHidden() && rememberHidden(view));
+          if (rec) {
+            rec.plateWindow = win;
+            rec.cx = frame[0] + frame[2] / 2;
+            rec.cy = frame[1] + frame[3] / 2;
+          }
+        }
+      }
     }
   }
   return { hosts, fills, decorations, lines, waves, waveRoots };
@@ -378,6 +449,16 @@ function inspect(win, diagnostic, fixWave) {
 
 let windows = [], mode = "Original", tint = 25, diagnostic = false, fixWave = true, deepWave = true;
 let generation = 0, queued = false, dirty = false, source = null;
+let rediscover = false, switching = false, arriving = null, cachedFills = [];
+
+function active() {
+  return !busy && enabled && mode !== "Original";
+}
+
+function applyBackgrounds(result) {
+  for (const v of result.fills) clearBackdrop(v);
+  for (const v of result.decorations) hideDecoration(v);
+}
 
 function refresh(discover = false) {
   if (busy) return;
@@ -385,12 +466,13 @@ function refresh(discover = false) {
   try {
     if (!enabled || mode === "Original") {
       sweep(true);
+      cachedFills = [];
       windows = [];
       report("Original");
       return;
     }
     if (discover || !windows.length) windows = views(WINDOW);
-    const tree = [], hosts = [];
+    const tree = [], hosts = [], fills = [];
     let waveViews = 0;
     for (const rec of records) rec.live = false;
     for (const win of windows) {
@@ -399,12 +481,12 @@ function refresh(discover = false) {
       waveViews += result.waves.length;
       // The system can put the center plate in another aperture window.
       // Remove it in all modes, before creating any backdrop-sampling material.
-      for (const v of result.fills) clearFill(v);
-      for (const v of result.decorations) hideDecoration(v);
+      applyBackgrounds(result);
+      fills.push(...result.fills);
       for (const v of result.waves) {
         try {
           clearWave(v);
-          if (deepWave && !v.backgroundColor()) clearWaveLayer(v.layer());
+          if (deepWave && !v.backgroundColor()) clearBlackLayer(v.layer());
         }
         catch (_) { if (diagnostic) log("[T-Glass] Waveform backing unavailable"); }
       }
@@ -414,8 +496,11 @@ function refresh(discover = false) {
       }
       tree.push(...result.lines);
     }
+    cachedFills = fills;
     for (const h of hosts) addGlass(h.view, h.box, mode, tint, h.win, h.media);
-    sweep(false);
+    // Both windows may still be composited. Do not paint the outgoing
+    // plate black again while it is fading away underneath the new one.
+    if (!switching) sweep(false);
     paintEdges();
     const glass = records.find(r => r.kind === "glass");
     const count = records.filter(r => r.kind === "hidden" || r.kind === "fill").length;
@@ -429,6 +514,7 @@ function refresh(discover = false) {
     lastTree = layout;
   } catch (error) {
     sweep(true);
+    cachedFills = [];
     windows = [];
     report("Reverted: " + String(error).slice(0, 160));
   } finally { busy = false; }
@@ -455,8 +541,8 @@ function configure() {
     } catch (_) { /* rebuild if an old view disappeared */ }
   }
   generation++;
-  queued = dirty = false;
-  source = null;
+  queued = dirty = rediscover = switching = false;
+  source = arriving = null;
   mode = ["Liquid Glass", "Glass Lite", "Transparent"].includes(next) ? next : "Original";
   fixWave = wave;
   deepWave = deep;
@@ -466,14 +552,69 @@ function configure() {
   refresh();
 }
 
-// Let UIKit resize the background. Keep the bridge idle during the morph.
+function islandWindow(view) {
+  if (!view) return null;
+  const win = view.window();
+  return win && nameOf(win) === WINDOW ? win : null;
+}
+
+// Repair only the cached views at the start of a normal resize. No view
+// search or animation rebuild on the remaining layout callbacks.
+function repairKnown() {
+  busy = true;
+  try {
+    for (const view of cachedFills) if (islandWindow(view)) clearBackdrop(view);
+    for (const r of records) {
+      if (r.kind === "hidden" && r.view.isHidden() === false &&
+          namedDecor.test(nameOf(r.view)) && islandWindow(r.view) &&
+          !(r.view.subviews() || []).length) r.view.setHidden_(true);
+    }
+  } finally { busy = false; }
+}
+
+// App handoffs can swap the idle pill and the player before another layout.
+// Do one background-only pass in the callback, before returning to UIKit.
+// Keep the existing glass and media until the normal settled pass.
+function handoff(win, reason) {
+  if (!active()) return;
+  const fresh = win && !same(arriving, win) && !windows.some(w => same(w, win));
+  if (fresh) arriving = win;
+  const content = reason === "player" || reason === "idle";
+  if (content || fresh || !win) rediscover = true;
+  if (!switching || content || fresh) {
+    busy = true;
+    try {
+      const targets = arriving ? windows.concat([arriving]) : windows;
+      for (const w of targets) applyBackgrounds(inspect(w, false, false, true));
+      if (diagnostic) log("[T-Glass] handoff " + reason + " windows=" + targets.length);
+    } catch (_) { rediscover = true; }
+    finally { busy = false; }
+  }
+  switching = true;
+  layoutChanged(null);
+}
+
 function layoutChanged(view) {
-  if (busy || !enabled || mode === "Original") return;
-  source = view;
+  if (!active()) return;
+  if (view) source = view;
   if (queued) { dirty = true; return; }
   queued = true;
+  if (!switching) {
+    try { repairKnown(); } catch (_) { rediscover = true; }
+  }
   const ticket = generation;
   let attempts = 0;
+  function needsDiscovery() {
+    const requested = rediscover;
+    rediscover = false;
+    const changed = source;
+    source = null;
+    if (requested) return true;
+    try {
+      const win = islandWindow(changed);
+      return !!win && !windows.some(w => same(w, win));
+    } catch (_) { return true; }
+  }
   function settle() {
     if (ticket !== generation) return;
     if (dirty && ++attempts < 5) {
@@ -481,38 +622,29 @@ function layoutChanged(view) {
       after(0.12, settle);
       return;
     }
-    queued = false;
-    const changed = source;
-    source = null;
-    dirty = false;
-    let discover = false;
-    try {
-      const win = changed && changed.window();
-      discover = !!win && !windows.some(w => same(w, win)) && nameOf(win) === WINDOW;
-    } catch (_) {}
-    refresh(discover);
+    queued = dirty = switching = false;
+    const retry = arriving && !windows.some(w => same(w, arriving));
+    arriving = null;
+    refresh(needsDiscovery() || !!retry);
   }
   after(0.02, () => {
     if (ticket !== generation) return;
     dirty = false;
-    // A new window has no styling yet. Otherwise repair only cached plates,
-    // without searching the whole hierarchy during the animation.
-    try {
-      const win = source && source.window();
-      if (win && !windows.some(w => same(w, win)) && nameOf(win) === WINDOW) refresh(true);
-      else for (const r of records) {
-        if (r.kind === "hidden" && r.view.isHidden() === false) r.view.setHidden_(true);
-      }
-    } catch (_) { /* always let the final pass reconcile the window */ }
+    if (needsDiscovery()) {
+      refresh(true);
+      if (arriving && windows.some(w => same(w, arriving))) arriving = null;
+    }
+    else try { repairKnown(); } catch (_) { rediscover = true; }
     after(0.16, settle);
   });
 }
 
-function watch(name, selector) {
+function watch(name, selector, didChange) {
   try {
-    return !!cls(name) && hook(name, selector, (view, orig) => {
+    return !!cls(name) && hook(name, selector, (view, orig, arg) => {
       const result = orig();
-      layoutChanged(view);
+      if (active()) try { didChange(view, arg); }
+      catch (_) { layoutChanged(view); }
       return result;
     });
   } catch (_) { return false; }
@@ -521,29 +653,93 @@ function watch(name, selector) {
 onPrefs(configure);
 onSwitch(on => { enabled = !!on; configure(); });
 configure();
-const followsLayout = watch(CONTAINER, "layoutSubviews");
-watch("_SBGainMapView", "didMoveToWindow");
+const followsLayout = watch(CONTAINER, "layoutSubviews", layoutChanged);
+watch(WINDOW, "setHidden:", (win, hide) => {
+  if (!hide && nameOf(win) === WINDOW) handoff(win, "visible");
+});
+for (const selector of ["viewWillAppear:", "viewDidAppear:"]) {
+  watch("SBSystemApertureViewController", selector, controller => {
+    handoff(islandWindow(readUI(controller, "viewIfLoaded")), "appear");
+  });
+}
 try {
   const controller = "SBSystemApertureController";
   if (cls(controller)) hook(controller, "systemApertureViewController:containsAnyContent:",
     (self, orig, vc, hasContent) => {
       const result = orig();
+      const changed = activity !== !!hasContent;
       activity = !!hasContent;
-      if (edge.minimal) layoutChanged(null);
+      if ((changed || !queued) && active()) {
+        const reason = changed ? (activity ? "player" : "idle") : "content";
+        try { handoff(islandWindow(readUI(vc, "viewIfLoaded")), reason); }
+        catch (_) { layoutChanged(null); }
+      }
       return result;
     });
 } catch (_) {}
-// iOS can unhide an existing plate without resizing the island. Suppress
-// only that transition for plates already identified in an aperture window.
-try {
-  if (cls("_SBGainMapView")) hook("_SBGainMapView", "setHidden:", (view, orig, hide) => {
-    if (!hide && !busy && enabled && mode !== "Original" && findRecord(view, "hidden")) {
-      const win = view.window();
-      if (windows.some(w => same(w, win))) return orig(true);
-    }
-    return orig();
+// Observe only Island-specific types. A newly inserted leaf or an initially
+// hidden one may not yet be in records when iOS requests it be shown.
+for (const type of backdropTypes) {
+  watch(type, "didMoveToWindow", view => {
+    const win = islandWindow(view);
+    if (!win) return;
+    if (type === nameOf(view) && !(view.subviews() || []).length) hideDecoration(view);
+    handoff(win, "plate");
   });
-} catch (_) {}
+  try {
+    if (cls(type)) hook(type, "setHidden:", (view, orig, hide) => {
+      let suppress = false;
+      if (!hide && active()) try {
+        if (type === nameOf(view) && islandWindow(view) && !(view.subviews() || []).length) {
+          rememberHidden(view);
+          suppress = true;
+        }
+      } catch (_) {}
+      if (!suppress) return orig();
+      const result = orig(true);
+      // Also support a bridge that calls the original with its initial arguments.
+      try { if (!view.isHidden()) view.setHidden_(true); } catch (_) {}
+      return result;
+    });
+  } catch (_) {}
+}
+
+for (const type of [CONTAINER, CONTENT]) {
+  watch(type, "didMoveToWindow", view => {
+    const win = islandWindow(view);
+    if (!win) { layoutChanged(null); return; }
+    busy = true;
+    try { clearBackdrop(view); }
+    finally { busy = false; }
+    handoff(win, "container");
+  });
+  try {
+    if (cls(type)) hook(type, "setBackgroundColor:", (view, orig, color) => {
+      let suppress = false;
+      if (active()) try {
+        if (nameOf(view) === type && islandWindow(view)) {
+          if (blackBackdrop(color)) {
+            rememberFill(view, color);
+            suppress = true;
+          } else {
+            // A later explicit clear or tint supersedes the old black fill.
+            const rec = findRecord(view, "fill");
+            if (rec) rec.color = color;
+          }
+        }
+      } catch (_) {}
+      if (!suppress) return orig();
+      const result = orig(clear);
+      try {
+        busy = true;
+        if (blackBackdrop(view.backgroundColor())) view.setBackgroundColor_(clear);
+        finishBlackFade(view.layer());
+      } catch (_) {}
+      finally { busy = false; }
+      return result;
+    });
+  } catch (_) {}
+}
 // Full SpringBoard discovery is expensive. Use it only as a recovery path.
 let fallbackTicks = 0;
 every(followsLayout ? 20 : 2, () => {
