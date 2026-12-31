@@ -1,10 +1,16 @@
-# T-Glass 0.7.1 cho jinsb
+# T-Glass 0.7.2 cho jinsb
 
-Nguồn này cũng có **[T-Pet 0.3.0](pet/README.md)** với 8 nhân vật cũ và 5 hiệu ứng Goku. Làm mới **Sources**, tìm **T-Pet**, chọn **Update** hoặc **Install**, rồi chọn **Vị trí** để chỉnh X, Y và Z. T-Glass giữ nguyên phiên bản 0.7.1.
+Nguồn này cũng có **[T-Pet 0.3.1](pet/README.md)** với 8 nhân vật cũ và 5 hiệu ứng Goku. Làm mới **Sources** rồi cập nhật từng gói đang dùng.
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.7.1. Chưa kiểm thử trên SE 3 thật.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.7.2. Chưa kiểm thử trên SE 3 thật.
+
+## Thay đổi ở 0.7.2
+
+T-Glass bỏ qua lớp của T-Pet, kiểm tra lại viền khi iOS thay khung, tạm dừng việc tìm cửa sổ định kỳ khi màn hình tắt và tìm lại Island khi màn hình sáng. Nếu iOS gỡ hoạt ảnh viền, gói thử gắn lại bằng Core Animation trước khi dùng bộ hẹn giờ dự phòng.
+
+Khi có thư mục dự án [t-duobar](https://github.com/anhtrangdz/t-duobar) bên cạnh thư mục t-glass, chạy `node check-suite.mjs` trong t-glass để kiểm tra cả ba gói. Mô phỏng dùng chung cửa sổ và danh sách sự kiện, đổi thứ tự khởi chạy hai gói Island, đổi cả bốn chế độ nền và năm cảnh Goku, sau đó thử khóa và mở màn hình. Mô phỏng chưa phản ánh mức RAM hay tốc độ trên máy thật.
 
 ## Sửa lỗi hai Island trong Original ở 0.7.1
 
@@ -68,7 +74,7 @@ Chọn **Transparent → Kiểu viền → Tắt** để giữ nguyên các thà
 
 - T-Glass chỉnh độ trong suốt của nhóm nền hệ thống khi nhận diện được riêng nhóm đó. Bóng đen, màu nền của khung và lớp phủ lúc chuyển ứng dụng được xử lý riêng. T-Glass không hạ độ sáng của toàn bộ trình phát.
 - T-Glass giữ nền đã chỉnh trên cửa sổ còn hiện, ngay cả khi iOS tạm bỏ nó khỏi danh sách. Khi đổi chế độ hoặc chuyển từ trình phát về Island trống, gói không ghi lại màu đen gốc lên khung. Gói lưu trạng thái của tối đa sáu khung vừa rời màn hình để hỗ trợ hoàn tác.
-- Sau khi chuyển ứng dụng, gói kiểm tra bổ sung năm lần trong khoảng hai giây. Khi chờ, gói kiểm tra cả nhóm nền, bóng và lớp màu đã nhận diện mỗi giây. Chu kỳ tìm lại cửa sổ vẫn là 20 giây.
+- Sau khi chuyển ứng dụng, gói kiểm tra bổ sung năm lần trong khoảng hai giây. Khi chờ, gói kiểm tra nhóm nền, bóng và lớp màu đã nhận diện mỗi giây. Mỗi 20 giây gói kiểm tra lại nội dung cửa sổ đã biết. Gói tìm lại danh sách cửa sổ khi thiếu sự kiện bố cục, mất khung hoặc chuyển trạng thái.
 
 Để kiểm tra, chọn **Transparent** trên hình nền sáng, phát nhạc rồi về màn hình chính. Chạm một lần lên Island để mở ứng dụng đang phát, sau đó bấm Home để quay lại. Thử lại vài lần, kể cả khi quay lại ngay.
 
@@ -89,7 +95,7 @@ Chọn **Original** và **Kiểu viền → Tắt** để trả lại màu, vi�
 
 ## Cập nhật
 
-Nếu đang dùng 0.7.0, chọn **Original** và **Kiểu viền → Tắt** để gỡ viền cũ. Làm mới **Sources** rồi nhấn **Update** lên **0.7.1**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Bấm **Insert**, chọn **Original** và kiểu viền mong muốn. Giữ jinsb chạy nền.
+Làm mới **Sources** rồi nhấn **Update** lên **0.7.2**. Nếu phiên đang chạy vẫn giữ bản cũ, đóng và mở lại jinsb một lần để nạp mã mới. Bấm **Insert** và chọn kiểu viền mong muốn. Giữ jinsb chạy nền.
 
 Để cài mới, vào **Sources → +**, dán liên kết sau rồi chọn **T-Glass**.
 

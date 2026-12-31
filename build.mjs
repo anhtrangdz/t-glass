@@ -4,6 +4,7 @@ import { Script } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
+import { stillFrame } from './pet/indexed.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const read = file => readFileSync(join(root, file), 'utf8').replaceAll('\r\n', '\n');
@@ -25,7 +26,7 @@ const sheets=[...original,...goku].map(a=>{
   assert.equal(png.readUInt32BE(16),(a.width||96)*a.cols);
   assert.equal(png.readUInt32BE(20),(a.height||72)*a.rows);
   assert.ok(a.frames<=a.cols*a.rows && a.frames>(a.rows-1)*a.cols);
-  return {...a,png:png.toString('base64')};
+  return {...a,png:png.toString('base64'),still:stillFrame(a,png).toString('base64')};
 });
 const petScript='const sheets='+JSON.stringify(sheets)+';\n'+read('pet/tweak.js');
 new Script(petScript,{filename:'t-pet.js'});

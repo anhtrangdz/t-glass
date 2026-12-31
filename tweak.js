@@ -9,6 +9,7 @@ const backdropTypes = [
   "_SBSystemApertureBackgroundView", "_SBSystemApertureContainerBackgroundView"
 ];
 const TAG = 0x54474c53;
+const PET_TAG = 0x54504554;
 const Color = cls("UIColor");
 const black = Color.blackColor(), clear = Color.clearColor();
 const nameOf = v => String(v.class());
@@ -770,6 +771,7 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
   function visit(view, depth, inside, background, legacy) {
     if (depth > 10 || budget-- <= 0) return false;
     const name = nameOf(view);
+    if (name==="UIView" && view.tag()===PET_TAG) return false;
     if ((name === "UIVisualEffectView" || name === "UIView") && view.tag() === TAG) {
       // A prior jinsb session may have left a hidden effect behind.
       if ((original || view.isHidden()) && !records.some(r => same(r.overlay, view))) view.removeFromSuperview();
@@ -919,6 +921,7 @@ let windows = [], mode = "Original", tint = 25, diagnostic = false, fixWave = tr
 let generation = 0, queued = false, dirty = false, source = null;
 let rediscover = false, switching = false, arriving = null, cachedFills = [];
 let fading = null, queuedAt = 0, layoutTicket = 0, dragAt = 0;
+let sleeping=false, lastHeartbeat=null, emptyUntil=0;
 
 function islandEnabled() {
   return enabled && (mode!=="Original" || edge.style!=="Tắt");
@@ -942,6 +945,7 @@ function finishHandoff() {
   const ticket = fading;
   if (!ticket || ticket.scheduled) return;
   ticket.scheduled = true;
+  ticket.at=Date.now();
   const delays = [0.10, 0.20, 0.35, 0.50, 0.70];
   function step() {
     if (fading !== ticket || !active()) return;
@@ -1047,6 +1051,7 @@ function refresh(discover = false, hint = null) {
     if (!switching && mode==="Original") sweep(false);
     const current = records.filter(r => r.live);
     const glass = current.find(r => r.kind === "glass");
+    emptyUntil=glass?0:Date.now()+2000;
     const parents = current.filter(r => r.kind === "parent").length;
     const shadows = current.filter(r => r.kind === "shadow").length;
     const count = parents + current.filter(r => r.kind === "hidden" || r.kind === "fill").length;
@@ -1506,7 +1511,33 @@ for (const type of [CONTAINER, CONTENT]) {
 let ticks = 0;
 every(1, () => {
   if (!enabled || busy) return;
+  const now=Date.now();
+  const resumed=sleeping || (lastHeartbeat!==null && (now-lastHeartbeat>2500 || now<lastHeartbeat));
+  lastHeartbeat=now;
+  if (!displayOn()) {
+    if (!sleeping) {
+      sleeping=true;
+      ++layoutTicket;
+      queued=dirty=rediscover=switching=false;
+      source=arriving=fading=fallbackTicket=retryEdit=drag=null;
+      if(islandEnabled())paintEdges();
+    }
+    return;
+  }
+  sleeping=false;
   if (configure(false, true) || !islandEnabled()) return;
+  if(resumed){
+    ++layoutTicket;
+    queued=dirty=rediscover=switching=false;
+    source=arriving=fading=fallbackTicket=retryEdit=drag=null;
+    verifyEdit=false;
+    refresh(true);
+    return;
+  }
+  if(fading?.scheduled && now-fading.at>2500){
+    fading=null;
+    verifyEdit=true;
+  }
   if (drag && Date.now() - dragAt >= 500) {
     drag = null;
     paintEdges();
@@ -1530,13 +1561,15 @@ every(1, () => {
     verifyEdit = false;
     retryEdit = null;
     refresh(true, arriving);
-  } else if (ticks % 20 === 0) refresh(true);
+    if(!windows.length)emptyUntil=now+15000;
+  } else if (ticks % 20 === 0) refresh(!followsLayout || !attached() || windows.some(w=>w.isHidden()));
   else if (!followsLayout && ticks % 2 === 0) refresh();
   else {
     try {
-      for (const r of records) {
-        if (!r.live || r.kind !== "glass" || !r.win || r.win.isHidden() || r.view.isHidden()) continue;
-        if (!same(islandWindow(r.view),r.win)) verifyEdit = true;
+      if (!attached() && now>=emptyUntil) {
+        refresh(true);
+        if(emptyUntil)emptyUntil=now+3000;
+        return;
       }
       if (mode==="Original") {
         // An idle iOS layout can reset a static border without a new view.

@@ -4,24 +4,24 @@
     {
       "id": "io.github.anhtrangdz.tglass",
       "name": "T-Glass",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Sửa lỗi Original hiện thêm viên đen giữa trình phát nhạc nhỏ và lớn. Giữ nền iOS và viền của khung ngoài. Tắt viền để trở về giao diện gốc. Tham khảo Mineland của Huy Nguyễn (34306).",
-      "file": "packages/io.github.anhtrangdz.tglass-0.7.1.json",
-      "sha256": "454ad80285d58c700198c06b052cc071b1e31defa293bf00f2c9abfaf5256964"
+      "description": "Phục hồi nền và viền khi Island thay khung hoặc màn hình bật lại. Giảm việc tìm cửa sổ khi ổn định, bỏ qua lớp T-Pet. Tham khảo Mineland của Huy Nguyễn (34306).",
+      "file": "packages/io.github.anhtrangdz.tglass-0.7.2.json",
+      "sha256": "f731c3de874ff1e0acc0cf8b9328531f5b3a51353e5f4915aa886f18f3b31726"
     },
     {
       "id": "io.github.anhtrangdz.tpet",
       "name": "T-Pet",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Đặt pet gần sóng, pin hoặc khắp màn hình. Goku giữ dạng thức tỉnh. Dựng lại Truy đuổi và Bộc phát khí. Cần có Dynamic Island đang hoạt động. Sprite Goku của que- / qsab101.",
-      "file": "packages/io.github.anhtrangdz.tpet-0.3.0.json",
-      "sha256": "017842b522539461c6c7392b4e600732cd5906de9ee93e3b40897b52b89ed5c3"
+      "description": "Giảm bộ nhớ ảnh khi dùng chế độ Tĩnh hoặc nguồn điện thấp. Tự nối lại khi Island đổi cửa sổ. Giữ 8 pet, 5 cảnh Goku và vị trí X/Y/Z. Sprite Goku của que- / qsab101.",
+      "file": "packages/io.github.anhtrangdz.tpet-0.3.1.json",
+      "sha256": "5d8faf841eff867671dc161eb11480bb0cfbade0f010b4f679985655b18bf5e1"
     }
   ]
 }

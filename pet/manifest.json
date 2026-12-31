@@ -1,11 +1,11 @@
 {
   "id": "io.github.anhtrangdz.tpet",
   "name": "T-Pet",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Đặt pet gần sóng, pin hoặc khắp màn hình. Goku giữ dạng thức tỉnh. Dựng lại Truy đuổi và Bộc phát khí. Cần có Dynamic Island đang hoạt động. Sprite Goku của que- / qsab101.",
+  "description": "Giảm bộ nhớ ảnh khi dùng chế độ Tĩnh hoặc nguồn điện thấp. Tự nối lại khi Island đổi cửa sổ. Giữ 8 pet, 5 cảnh Goku và vị trí X/Y/Z. Sprite Goku của que- / qsab101.",
   "prefs": [
     {
       "kind": "choice", "key": "pet", "title": "Nhân vật",

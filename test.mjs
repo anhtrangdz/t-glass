@@ -194,6 +194,49 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
   return session;
 }
 
+test('healthy glass uses its own window, skips pet artwork and reattaches a lost surface without a tap',()=>{
+  const f=fixture();
+  const pet=new View('UIView',[new View('UIImageView')]);
+  pet.id=0x54504554;
+  f.win.insertSubview_atIndex_(pet,0);
+  f.tick(60);
+  assert.equal(f.searches,1);
+  assert.equal(pet.scans||0,0);
+  const glass=f.host.children[0];
+  glass.removeFromSuperview();
+  f.tick(1);
+  assert.equal(f.host.children[0].effect,'glass-1');
+  assert.equal(f.host.children.length,2);
+  assert.equal(pet.parent,f.win);
+});
+test('sleep stops discovery and wake moves glass to the replacement immediately',()=>{
+  const backlight=new View('SBBacklightController');
+  let lit=1;
+  backlight.sharedInstance=()=>backlight;
+  backlight.screenIsOn=()=>lit;
+  const f=fixture('Liquid Glass',{backlight,prefs:{rim:'RGB'}});
+  const layout=f.hooks.get(f.host.type+':layoutSubviews');
+  layout(f.host,()=>{});
+  lit=0;f.tick(120);
+  assert.equal(f.searches,1);
+  assert.equal(animation(f.host.children[0]),undefined);
+  const host=new View(f.host.type),next=new View(f.win.type,[host]);
+  f.win.hidden=true;
+  f.windows.splice(0,1,next);
+  lit=1;f.tick(1);
+  assert.equal(host.children[0].effect,'glass-1');
+  assert.ok(animation(host.children[0]));
+  drain(f);
+  assert.equal(host.children.length,1);
+  assert.equal(f.searches,2);
+});
+test('an idle replacement with no event is styled on the next heartbeat',()=>{
+  const f=fixture();
+  const next=new View(f.host.type);
+  f.host.removeFromSuperview();f.win.insertSubview_atIndex_(next,0);
+  f.tick(1);
+  assert.equal(next.children[0].effect,'glass-1');
+});
 test('native glass stays behind content, resizes and never accumulates', () => {
   const f = fixture();
   const overlay = f.host.children[0];
@@ -743,7 +786,7 @@ test('animation compatibility path changes real border values without rescanning
   }
 });
 
-test('raw color references and missing native animations both activate fallback', () => {
+test('unsupported colors use fallback, a lost native rim gets one retry before fallback', () => {
   const f = fixture('Transparent', { unboxed: true });
   const surface = select(f, 'RGB');
   assert.equal(animation(surface), undefined);
@@ -754,6 +797,14 @@ test('raw color references and missing native animations both activate fallback'
   assert.equal(f.queue.length, 1);
   const other = fixture('Transparent');
   const v = select(other, 'Nhịp đôi');
+  v.removeAnimationForKey_('tglass.rim');
+  other.timers.get(4)();
+  assert.equal(other.queue.length,0);
+  assert.ok(animation(v));
+  other.timers.get(4)();
+  v.removeAnimationForKey_('tglass.rim');
+  other.timers.get(4)();
+  assert.ok(animation(v));
   v.removeAnimationForKey_('tglass.rim');
   other.timers.get(4)();
   assert.equal(other.queue.length, 1);

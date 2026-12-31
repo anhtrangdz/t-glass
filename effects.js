@@ -15,6 +15,13 @@ function readUI(obj, key) {
   try { if (obj && obj.respondsToSelector_(key)) return obj.call(key); } catch (_) {}
   return null;
 }
+function displayOn() {
+  try {
+    if (lightController===undefined) lightController=readUI(cls("SBBacklightController"),"sharedInstance");
+    const state=readUI(lightController,"screenIsOn") ?? readUI(lightController,"isScreenOn");
+    return state==null || !!state;
+  } catch (_) { return true; }
+}
 
 function options() {
   const style = pref("rim"), color = pref("accent");
@@ -141,17 +148,17 @@ function fallbackStep(fx, now) {
 }
 
 function runFallback() {
-  if (fallbackTicket?.generation === generation || !records.some(r => r.fx && r.fx.fallback)) return;
+  if (sleeping || fallbackTicket?.generation === generation || !records.some(r => r.live && r.fx?.fallback)) return;
   const ticket = { generation, at: Date.now() };
   fallbackTicket = ticket;
   after(0.125, () => {
     if (fallbackTicket !== ticket || generation !== ticket.generation) return;
     fallbackTicket = null;
-    if (!islandEnabled()) return;
+    if (sleeping || !islandEnabled()) return;
     if (!busy) {
       const now = Date.now();
       for (const r of records) {
-        if (!r.fx || !r.fx.fallback) continue;
+        if (!r.live || !r.fx?.fallback) continue;
         try { fallbackStep(r.fx, now); }
         catch (_) { r.fx.fallback = false; }
       }
@@ -224,10 +231,18 @@ function renderBorder(rec, pause) {
       layer.setBorderWidth_(old.width);
       readUI(rec.overlay, "setNeedsDisplay");
     }
-    if (old.native && !old.motion.once && old.layer.respondsToSelector_("animationForKey:") &&
-        !old.layer.animationForKey_(ANIMATION)) {
-      old.native = false;
-      old.fallback = true;
+    if (old.native && !old.motion.once && old.layer.respondsToSelector_("animationForKey:")) {
+      if (old.layer.animationForKey_(ANIMATION)) old.retried=false;
+      else {
+        // A window transfer can discard keyframes even on a working native
+        // bridge. Retry once before paying for continuous script callbacks.
+        old.native=false;
+        if (!old.retried) {
+          old.retried=true;
+          try { nativeMotion(old); } catch (_) {}
+        }
+        old.fallback=!old.native;
+      }
     }
     return;
   }
@@ -263,10 +278,8 @@ function paintCurrentEdges() {
   let pause = !!drag && drag.generation === generation;
   if (!pause && !["Tắt", "Tĩnh"].includes(edge.style)) {
     try {
-      if (lightController === undefined) lightController = readUI(cls("SBBacklightController"), "sharedInstance");
       if (processInfo === undefined) processInfo = readUI(cls("NSProcessInfo"), "processInfo");
-      const screen = readUI(lightController, "screenIsOn") ?? readUI(lightController, "isScreenOn");
-      pause = screen === false || !!readUI(processInfo, "isLowPowerModeEnabled");
+      pause = !displayOn() || !!readUI(processInfo, "isLowPowerModeEnabled");
     } catch (_) {}
   }
   for (const rec of records) {
@@ -312,6 +325,6 @@ function borderTimer() {
     return;
   }
   if (!cancelStatus) cancelStatus = every(4, () => {
-    if (!busy && islandEnabled()) paintEdges();
+    if (!busy && !sleeping && islandEnabled()) paintEdges();
   });
 }

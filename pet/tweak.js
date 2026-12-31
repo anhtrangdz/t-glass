@@ -31,7 +31,7 @@ function settings(){
 }
 let cfg=settings(), enabled=true, busy=false, ui=null, hosts=[], rediscover=true;
 let lastScan=-Infinity,lastPrefs=-Infinity,lastPower=-Infinity,screen=true,low=false;
-let backlight,processInfo,lastLog="",pending=false,frameJob=null,retryAt=0;
+let backlight,processInfo,lastLog="",pending=null,frameJob=null,retryAt=0,lastRefresh=-Infinity;
 let awakening=null,extra=null,extraRetry=0;
 function report(msg,force=false){
   if ((cfg.debug || force) && msg!==lastLog) {log("[T-Pet] "+msg);lastLog=msg}
@@ -53,7 +53,10 @@ function hide(){
   if(extra && extra.visible){extra.win.setHidden_(true);extra.visible=false}
   if (!ui) return;
   if (ui.motion!==null) stop();
-  if (ui.shown) {ui.root.setHidden_(true);ui.shown=false}
+  if (ui.shown) {ui.root.setHidden_(true);ui.shown=false;ui.hiddenAt=Date.now()}
+  if(ui.index>=0 && Date.now()-ui.hiddenAt>=6000){
+    ui.sheet.setImage_(null);ui.index=-1;
+  }
 }
 function release(){
   closeSurface();
@@ -86,14 +89,16 @@ function make(){
   root.addSubview_(sheet);
   ui={root,sheet,shown:false,index:-1,frame:null,motion:null,native:false};
 }
-function load(index){
+function load(index,still){
   const a=sheets[index];
-  const bytes=cls("NSData").alloc().initWithBase64EncodedString_options_(a.png,0);
+  stop();
+  if(ui.index>=0)ui.sheet.setImage_(null);
+  ui.index=-1;
+  const bytes=cls("NSData").alloc().initWithBase64EncodedString_options_(still?a.still:a.png,0);
   const image=bytes && cls("UIImage").imageWithData_(bytes);
   if (!image) throw Error("PNG "+a.name);
-  stop();
   ui.sheet.setImage_(image);
-  ui.index=index;
+  ui.index=index;ui.still=still;
 }
 function placeFrame(a,w,h,n){
   ui.sheet.setFrame_([-(n%a.cols)*w,-Math.floor(n/a.cols)*h,w*a.cols,h*a.rows]);
@@ -158,14 +163,17 @@ function playback(w,h,verify){
     if (frameJob && Date.now()-frameJob.last>750) return fallback(a,w,h,speed,first,end,once);
     if(!verify || !ui.native)return;
     const layer=ui.sheet.layer();
-    if(!layer.respondsToSelector_("animationForKey:") || layer.animationForKey_(KEY))return;
+    if(!layer.respondsToSelector_("animationForKey:") || layer.animationForKey_(KEY)){
+      ui.misses=0;return;
+    }
     // UIKit may drop animations while the window is offscreen.
     ui.misses++;
   } else ui.misses=0;
   stop();
   // Leave a silver pose underneath the one-shot animation while waiting
   // for the next refresh. Never flash the first, dark-haired frame.
-  placeFrame(a,w,h,speed?(once?a.loopStart:first):a.poster||0);
+  if(ui.still)ui.sheet.setFrame_([0,0,w,h]);
+  else placeFrame(a,w,h,once?a.loopStart:first);
   if(speed){
     try {
       if(ui.misses>1)throw Error("animation removed");
@@ -194,6 +202,7 @@ function discover(now){
       for(const v of parent.subviews()||[]){
         if(--budget<0)break;
         const name=type(v);
+        if ((name==="UIView" || name==="UIVisualEffectView") && v.tag()===0x54474c53)continue;
         if(name==="UIView" && v.tag()===TAG){
           if(!same(v,ui?.root))v.removeFromSuperview();
           continue;
@@ -204,6 +213,11 @@ function discover(now){
       }
     }
     walk(win,0);
+  }
+  // One empty enumeration during a window swap must not erase a still
+  // visible Island. Detached hosts never qualify.
+  if(!list.length)for(const item of hosts){
+    try{if(!item.win.isHidden() && same(item.host.window(),item.win))list.push(item)}catch(_){}
   }
   hosts=list;lastScan=now;rediscover=false;
 }
@@ -291,7 +305,8 @@ function draw(t,verify){
   }
   const frame=[shift(px,left,bw-width,cfg.x),shift(py,top,bh-height,cfg.y),width,height];
   if(!ui)make();
-  if(ui.index!==cfg.index)load(cfg.index);
+  const still=cfg.speed===0 || (cfg.economy && low);
+  if(ui.index!==cfg.index || ui.still!==still)load(cfg.index,still);
   if(!same(ui.root.superview(),win)){
     hide();
     win.addSubview_(ui.root);
@@ -299,7 +314,9 @@ function draw(t,verify){
   if(extra && same(win,extra.win) && (!extra.visible || (verify && win.isHidden()))){
     win.setHidden_(false);extra.visible=true;
   }
-  const moved=!ui.frame || frame.some((v,i)=>v!==ui.frame[i]);
+  const actual=verify?optional(ui.root,"frame"):null;
+  const moved=!ui.frame || frame.some((v,i)=>v!==ui.frame[i] ||
+    (Array.isArray(actual) && Math.abs(actual[i]-v)>.25));
   if(ui.mirrored && (moved || !cfg.mirror)){
     ui.root.setTransform_([1,0,0,1,0,0]);
     ui.mirrored=false;
@@ -313,6 +330,7 @@ function draw(t,verify){
     ui.mirrored=true;
   }
   if(!ui.shown || (verify && ui.root.isHidden())){ui.root.setHidden_(false);ui.shown=true}
+  if(verify && optional(ui.root,"alpha")===0)ui.root.setAlpha_(1);
   playback(width,height,verify);
 }
 function refresh(force=false){
@@ -320,23 +338,30 @@ function refresh(force=false){
   busy=true;
   try{
     const now=Date.now();
+    if(now<lastRefresh || now-lastRefresh>2000){
+      rediscover=true;pending=null;lastPower=lastPrefs=-Infinity;
+      if(now<lastRefresh)retryAt=0;
+    }
+    lastRefresh=now;
+    if(pending && now-pending.at>=250){pending=null;rediscover=true}
     if(!force && now<retryAt)return;
     retryAt=0;
     const verify=force || now-lastPower>=950;
     if(verify){power();lastPower=now}
-    if(!screen){hide();rediscover=true;return}
+    if(!screen){hide();pending=null;rediscover=true;return}
     if(force || now-lastPrefs>=1500){
       const next=settings();
       if(next.index!==cfg.index)awakening=null;
       cfg=next;lastPrefs=now;
     }
-    if(rediscover || now-lastScan>=(hosts.length?6000:1500))discover(now);
+    if(rediscover || (!hosts.length && now-lastScan>=1500) ||
+       (!followsStructure && now-lastScan>=6000))discover(now);
     let current=target();
     if(!current && hosts.length && now-lastScan>600){discover(now);current=target()}
     if(!current){hide();report("waiting for Island");return}
     draw(current,verify);
   }catch(e){
-    retryAt=Date.now()+5000;
+    retryAt=Date.now()+(String(e).includes("PNG ")?5000:1200);
     try{release()}catch(_){}
     report("Không thể hiển thị · "+String(e).slice(0,140),true);
     rediscover=true;
@@ -346,15 +371,21 @@ function refresh(force=false){
 // need a new tree walk. Normal sampling reads existing hosts, never the player.
 function changed(){
   if(!enabled || busy || pending)return;
-  pending=true;
-  after(.025,()=>{pending=false;rediscover=true;refresh()});
+  const ticket=pending={at:Date.now()};
+  after(.025,()=>{if(pending!==ticket)return;pending=null;rediscover=true;refresh()});
 }
+let followsStructure=true;
 for(const [name,sel] of [[HOST,"didMoveToSuperview"],[WINDOW,"didAddSubview:"],[WINDOW,"willRemoveSubview:"]]){
-  try{if(cls(name))hook(name,sel,(view,orig)=>{const result=orig();changed();return result})}catch(_){}
+  try{
+    if(!cls(name) || hook(name,sel,(view,orig)=>{
+      const result=orig();changed();return result;
+    })===false)followsStructure=false;
+  }catch(_){followsStructure=false}
 }
 onPrefs(()=>refresh(true));
 onSwitch(on=>{
   enabled=!!on;
+  pending=null;
   if(!enabled){hosts=[];awakening=null;release();return}
   rediscover=true;refresh(true);
 });

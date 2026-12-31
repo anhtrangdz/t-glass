@@ -33,7 +33,7 @@ test('retains all regular artwork and timing, compact orbits retain the same fra
     }
     return sum.digest('hex');
   }
-  for(const [i,{png,...meta}] of sheets.entries()){
+  for(const [i,{png,still,...meta}] of sheets.entries()){
     const {png:prior,...originalMeta}=before[i];
     const {loopStart,loopEnd,...layout}=meta;
     if(meta.orbit){
@@ -73,6 +73,17 @@ for(const a of sheets)test(a.name+' has transparent, correctly bounded and varie
   for(let j=0;j<a.cols*a.rows;j++){
     const start=Math.floor(j/a.cols)*h*pitch+j%a.cols*w+1;
     const frame=Buffer.concat(Array.from({length:h},(_,y)=>bytes.subarray(start+y*pitch,start+y*pitch+w)));
+    if(j===(a.poster||0)){
+      const small=Buffer.from(a.still,'base64');
+      assert.equal(small.readUInt32BE(16),w);
+      assert.equal(small.readUInt32BE(20),h);
+      const at=small.indexOf('IDAT');
+      const pixels=inflateSync(small.subarray(at+4,at+4+small.readUInt32BE(at-4)));
+      for(let y=0;y<h;y++){
+        assert.deepEqual(pixels.subarray(1+y*(w+1),(y+1)*(w+1)),frame.subarray(y*w,(y+1)*w));
+      }
+      assert.ok(small.length<png.length);
+    }
     if(j>=a.frames){assert.ok(frame.every(v=>v===0));continue}
     let visible=0;
     for(const n of frame)if(n)visible++;
@@ -137,7 +148,8 @@ function fixture({prefs={},native=true,empty=false,fail=false}={}){
     SBBacklightController:kit({sharedInstance:()=>kit({screenIsOn:()=>f.screen})}),
     NSProcessInfo:kit({processInfo:()=>kit({isLowPowerModeEnabled:()=>f.low})}),
     NSData:{alloc:()=>({initWithBase64EncodedString_options_(data){f.decodes++;return fail?null:data}})},
-    UIImage:{imageWithData_:data=>sheets.find(a=>a.png===data)?.name},
+    UIImage:{imageWithData_:data=>sheets.find(a=>a.png===data)?.name ||
+      sheets.find(a=>a.still===data)?.name+' static'},
     UIColor:{clearColor:()=>null},UIView:{alloc:()=>new View('UIView')},UIImageView:{alloc:()=>new View('UIImageView')},
     CAAnimationGroup:native?{animation:()=>({setRepeatCount_(v){this.repeat=v},setDuration_(v){this.duration=v},setAnimations_(v){this.tracks=v}})}:null,
     CAKeyframeAnimation:{animationWithKeyPath_:path=>({path,setCalculationMode_(v){this.mode=v},setValues_(v){this.values=v},setDuration_(v){this.duration=v}})}
@@ -199,10 +211,11 @@ test('Goku upgrades with a default scene and switches in place, including revers
     assert.equal(root.transform[0],-1);
     assert.equal(f.animation(),anim);
     f.low=true;f.tick(1000);assert.equal(f.animation(),undefined);
-    assert.equal(f.sheet().frame[1],-Math.floor(a.poster/a.cols)*h);
+    assert.equal(f.sheet().image,a.name+' static');
+    assert.deepEqual(f.sheet().frame,[0,0,w,h]);
     f.low=false;f.tick(1000);assert.ok(f.animation());
   }
-  assert.equal(f.decodes,6);
+  assert.equal(f.decodes,16); // six selections plus five low-power round trips
   f.prefs.pet='Momo';f.change();
   assert.equal(root.transform[0],1);assert.deepEqual(root.frame,[167.5,44,40,30]);
 });
@@ -326,6 +339,26 @@ test('screen off, battery saving, static preference and uninstallation',()=>{
   const view=f.sheet();f.toggle(false);assert.equal(view.image,null);assert.equal(f.root(),undefined);
   f.toggle(true);assert.equal(f.win.children.length,2);
 });
+test('sleep releases the decoded texture, quick transfers keep it and wake reloads once',()=>{
+  const f=fixture({prefs:{pet:'Goku',goku:'Truy đuổi'}});
+  f.screen=false;f.tick(1000);f.tick(1000);assert.equal(f.sheet().image,'Truy đuổi');
+  f.tick(5000);assert.equal(f.sheet().image,null);assert.equal(f.animation(),undefined);
+  f.screen=true;f.tick(1000);assert.equal(f.decodes,2);assert.ok(f.animation());
+  f.prefs.motion='Tĩnh';f.change();assert.equal(f.sheet().image,'Truy đuổi static');
+  for(let j=0;j<80;j++)f.tick();assert.equal(f.decodes,3);
+});
+test('stable window, missed structural timer, replacement and stale callback after switch',()=>{
+  const f=fixture();
+  for(let j=0;j<240;j++)f.tick();
+  assert.equal(f.scans,1);assert.equal(f.sheet().writes,1);
+  const notify=f.hooks[HOST+'didMoveToSuperview'];
+  const old=f.root(),w=new View(WIN),next=new View(HOST,[100,8,175,40]);w.addSubview_(next);
+  f.windows=[w];notify(next,()=>{});const lost=f.queue.shift();
+  f.tick(250);assert.equal(f.root(),old);assert.equal(f.decodes,1);
+  const count=f.scans;lost();assert.equal(f.scans,count);
+  notify(next,()=>{});f.toggle(false);f.toggle(true);
+  const after=f.scans;f.queue.shift()();assert.equal(f.scans,after);
+});
 test('watchdog repairs missed prefs, replaced host, lost animation and removed pet without polling the whole tree',()=>{
   const f=fixture(),first=f.root(),a=f.animation();
   for(let i=0;i<12;i++)f.tick();
@@ -335,6 +368,15 @@ test('watchdog repairs missed prefs, replaced host, lost animation and removed p
   first.removeFromSuperview();f.tick();assert.equal(f.root(),first);
   f.host.removeFromSuperview();f.win.addSubview_(new View(HOST,[36,10,200,38]));f.tick(1000);
   assert.equal(f.root().frame[1],48);
+});
+test('separate losses of the animation do not permanently downgrade to a timer',()=>{
+  const f=fixture();
+  for(let j=0;j<20;j++){
+    f.sheet().anims={};f.tick(1000);assert.ok(f.animation());f.tick(1000);
+  }
+  assert.equal(f.queue.length,0);assert.equal(f.decodes,1);
+  for(let i=0;i<2;i++){f.sheet().anims={};f.tick(1000)}
+  assert.equal(f.queue.length,1);
 });
 test('fallback uses a single live job and cancels work on switch off',()=>{
   const f=fixture({native:false});assert.equal(f.queue.length,1);
