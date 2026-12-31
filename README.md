@@ -1,14 +1,20 @@
 # T-Glass 0.8.2 cho jinsb
 
-Nguồn này cũng có **[T-Pet 0.3.2](pet/README.md)** và **T-Orbit 0.1.0**. Làm mới **Sources** rồi cài từng gói muốn dùng.
+Nguồn này cũng có **[T-Pet 0.3.2](pet/README.md)** và **T-Orbit 0.2.0**. Làm mới **Sources** rồi cài từng gói muốn dùng.
 
 ## T-Orbit
 
-Chọn **T-Orbit → Install**, bật gói rồi nhấn **Insert**. Chọn một trong bảy hiệu ứng gồm Bộc phát khí, Bướm lam, Lôi quang, Anh đào, Thiên hà, Sao chổi và Song tinh. Gói mặc định chạy Anh đào ở tốc độ Bình thường. Hai lựa chọn tốc độ khác là Êm và Nhanh.
+Làm mới **Sources**, chọn **T-Orbit → Update** (hoặc **Install** khi cài lần đầu), bật gói rồi nhấn **Insert**.
+
+Bản 0.2.0 thêm **Đêm hội** với đèn lồng và pháo hoa, **Lá phong** đỏ vàng và **Băng tinh** với hoa tuyết xoay. **Anh đào** có tám bông rải đều, xen cánh hoa nhỏ bay liên tục quanh viền. Ba mẫu còn lại là **Bướm lam**, **Thiên hà** và **Song tinh**.
+
+Nếu lựa chọn cũ là Bộc phát khí, Lôi quang hoặc Sao chổi, gói sẽ dùng Anh đào cho đến khi bạn chọn mẫu khác. Có ba tốc độ gồm Êm, Bình thường (mặc định) và Nhanh.
 
 Hiệu ứng bám theo vị trí và kích thước Dynamic Island đã bật sẵn. Khi mở rộng trình phát, hiệu ứng tạm ẩn và tự hiện lại khi thu nhỏ. Gói chuyển sang ảnh tĩnh khi bật tiết kiệm pin hoặc khi iOS báo nhiệt độ ở mức nghiêm trọng. Phần hiệu ứng vượt mép màn hình sẽ bị cắt.
 
-Mỗi vòng có 120 khung hình trong 6 giây ở tốc độ bình thường. Gói chỉ giải mã ảnh của mẫu đang chọn. Hiệu ứng Anh đào sử dụng Blooming Sakura từ [Spring VFX Pack của tiopalada](https://opengameart.org/content/spring-vfx-pack), giấy phép CC0. Chạy `node build.mjs` để đóng gói các ảnh có sẵn. `node orbit/render.mjs ../T-Orbit.html` xuất lại các ảnh từ bản thiết kế cục bộ với Playwright và Chrome.
+Mỗi vòng có 120 khung hình trong 6 giây ở tốc độ bình thường. Gói chỉ giải mã ảnh của mẫu đang chọn. Hiệu ứng Anh đào sử dụng Blooming Sakura từ [Spring VFX Pack của tiopalada](https://opengameart.org/content/spring-vfx-pack), giấy phép CC0.
+
+Tải [bản xem trước](orbit/T-Orbit.html) về rồi mở trong trình duyệt để thử cả bảy mẫu. Chạy `node orbit/render.mjs` với Playwright và Chrome để xuất lại ảnh từ bản xem trước, sau đó chạy `node build.mjs` để đóng gói.
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 

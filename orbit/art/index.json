@@ -1,6 +1,6 @@
 [
   {
-    "name": "Bộc phát khí",
+    "name": "Đêm hội",
     "file": "orbit-1.png",
     "cols": 8,
     "rows": 15,
@@ -22,7 +22,7 @@
     "poster": 0
   },
   {
-    "name": "Lôi quang",
+    "name": "Lá phong",
     "file": "orbit-3.png",
     "cols": 8,
     "rows": 15,
@@ -55,7 +55,7 @@
     "poster": 0
   },
   {
-    "name": "Sao chổi",
+    "name": "Băng tinh",
     "file": "orbit-6.png",
     "cols": 8,
     "rows": 15,

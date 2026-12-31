@@ -9,7 +9,8 @@ import {quantize} from '../pet/quantize.mjs';
 const browser=await chromium.launch({channel:'chrome'});
 try{
   const page=await browser.newPage({reducedMotion:'reduce'});
-  await page.goto(pathToFileURL(process.argv[2]||'T-Orbit.html').href);
+  const preview=process.argv[2]?pathToFileURL(process.argv[2]):new URL('T-Orbit.html',import.meta.url);
+  await page.goto(preview.href);
   await page.evaluate(()=>blossoms.decode());
   const assets=[];
   for(let i=0;i<7;i++){
