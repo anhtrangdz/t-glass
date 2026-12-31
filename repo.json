@@ -4,13 +4,13 @@
     {
       "id": "io.github.anhtrangdz.tglass",
       "name": "T-Glass",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Chỉnh trực tiếp nền Dynamic Island, giữ chuyển động và trình phát của iOS. Transparent trong suốt hoàn toàn, Glass Lite chỉnh độ tối. Giữ 5 hiệu ứng viền. Tham khảo mineland của Huy Nguyễn (34306).",
-      "file": "packages/io.github.anhtrangdz.tglass-0.6.0.json",
-      "sha256": "c15ded8737ee98e1f0c940deb06620853877d62a84166056b5075d9addb39eb2"
+      "description": "Giảm chớp đen khi mở nhạc, về màn hình chính và hiện lại Island. Xử lý nhóm nền trước khi hiện cửa sổ và lúc đổi kích thước. Giữ chuyển động iOS và 5 hiệu ứng viền. Tham khảo Mineland của Huy Nguyễn (34306).",
+      "file": "packages/io.github.anhtrangdz.tglass-0.6.1.json",
+      "sha256": "b1693541b2d5956fc2c9d52550dc65bfe121c91db11bc167ff585b4e3eb59911"
     }
   ]
 }

@@ -1,8 +1,21 @@
-# T-Glass 0.6.0 cho jinsb
+# T-Glass 0.6.1 cho jinsb
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.6.0. Chưa kiểm thử trên SE 3 thật.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.6.1. Chưa kiểm thử trên SE 3 thật.
+
+## Sửa hiện tượng chớp đen trong 0.6.1
+
+[Mineland 2.1 của Huy Nguyễn](https://github.com/34306/mineland/blob/2.1/Tweak.xm) thay đổi độ đục của nhóm nền trực tiếp khi Island sắp xuất hiện. [Ghi chú phát hành](https://github.com/34306/mineland/releases) mô tả việc sửa nháy ở các bản trước và thêm nút trong suốt ở 2.1. Bảng sau đối chiếu mã 2.1 với hai bản T-Glass. Đây là so sánh cách xử lý trong mã, chưa đo trên cùng thiết bị.
+
+| Tình huống | Mineland 2.1 | T-Glass 0.6.0 | T-Glass 0.6.1 |
+| --- | --- | --- | --- |
+| Nhận diện nền | Đọc trực tiếp trường `_containerBackgroundParent` | Dùng phương thức đọc hoặc nhận diện qua cấu trúc | Thử thêm trường này nếu đúng lớp, đúng khai báo và hệ thống cho phép đọc. Vẫn kiểm tra nhóm có chứa nội dung hay không |
+| Island xuất hiện | Chỉnh nhóm nền trong `viewWillAppear:` sau khi iOS xử lý | Chỉnh sau sự kiện hiện cửa sổ | Chuẩn bị nền trước khi hiện lại cửa sổ và kiểm tra lại sau khi iOS vẽ |
+| Lớp `_SBGainMapView` đổi khung | Gỡ lớp đó nếu bật tùy chọn ẩn | Theo dõi gắn cửa sổ và đổi trạng thái ẩn | Kiểm tra thêm khi đổi khung, chỉ ẩn lớp trang trí không có con trong cửa sổ Island |
+| Màu đen khi đổi bài hoặc chuyển ứng dụng | Chỉnh độ đục của nhóm nền | Một số lượt vẽ liên tiếp chỉ kiểm tra khung ngoài | Kiểm tra cả nền bên trong và nhóm vật liệu. Dừng phần chuyển độ đục của nền và bóng đen kể cả khi giá trị đích đã bằng 0 |
+
+Trong mô phỏng, năm tình huống tái hiện trên gói 0.6.0 đã qua trên 0.6.1. Khi thử trên máy, hãy để trình phát thu nhỏ khoảng 10 giây rồi mở YouTube từ Island, quay lại màn hình chính và so với lúc chạm liên tiếp. Thử **Transparent** với viền **Tắt** trước để tách nền gốc khỏi hiệu ứng viền.
 
 ## Chỉnh trực tiếp nền Island
 
@@ -25,7 +38,7 @@ Chọn **Transparent → Kiểu viền → Tắt** để giữ nguyên các thà
 
 - T-Glass chỉnh độ trong suốt của nhóm nền hệ thống khi nhận diện được riêng nhóm đó. Bóng đen, màu nền của khung và lớp phủ lúc chuyển ứng dụng được xử lý riêng. T-Glass không hạ độ sáng của toàn bộ trình phát.
 - T-Glass giữ nền đã chỉnh trên cửa sổ còn hiện, ngay cả khi iOS tạm bỏ nó khỏi danh sách. Khi đổi chế độ hoặc chuyển từ trình phát về Island trống, gói không ghi lại màu đen gốc lên khung. Gói lưu trạng thái của tối đa sáu khung vừa rời màn hình để hỗ trợ hoàn tác.
-- Sau khi chuyển ứng dụng, gói kiểm tra bổ sung năm lần trong khoảng hai giây. Khi chờ, gói kiểm tra nền đã nhận diện mỗi giây và tìm lại các cửa sổ định kỳ mỗi 20 giây.
+- Sau khi chuyển ứng dụng, gói kiểm tra bổ sung năm lần trong khoảng hai giây. Khi chờ, gói kiểm tra cả nhóm nền, bóng và lớp màu đã nhận diện mỗi giây. Chu kỳ tìm lại cửa sổ vẫn là 20 giây.
 
 Để kiểm tra, chọn **Transparent** trên hình nền sáng, phát nhạc rồi về màn hình chính. Chạm một lần lên Island để mở ứng dụng đang phát, sau đó bấm Home để quay lại. Thử lại vài lần, kể cả khi quay lại ngay.
 
@@ -45,7 +58,7 @@ Chọn **Original** để trả lại màu, viền và bóng ban đầu. Nếu �
 
 ## Cập nhật
 
-Nếu đã dùng T-Glass, chọn **Original**, làm mới **Sources** rồi nhấn **Update** lên **0.6.0**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Bấm **Insert** rồi chọn **Transparent**. Giữ jinsb chạy nền.
+Nếu đã dùng T-Glass, chọn **Original**, làm mới **Sources** rồi nhấn **Update** lên **0.6.1**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Bấm **Insert** rồi chọn **Transparent**. Giữ jinsb chạy nền.
 
 Để cài mới, vào **Sources → +**, dán liên kết sau rồi chọn **T-Glass**.
 

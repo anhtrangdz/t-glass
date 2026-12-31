@@ -107,7 +107,7 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
     SBSystemApertureContainerView: {},
     SBSystemApertureController: {},
     SBSystemApertureWindow: {},
-    SBSystemApertureViewController: {},
+    SBSystemApertureViewController: {accessInstanceVariablesDirectly:()=>!!opts.directFields},
     _SBSystemApertureContainerViewContentView: {},
     _SBSystemApertureMagiciansCurtainView: {},
     _SBSystemApertureGainMapView: {},
@@ -1925,4 +1925,190 @@ test('independent CALayer repaints recover on layout and while idle without resc
   assert.equal(f.created,0);
   f.toggle(false);
   assert.equal(backing.fill,1);
+});
+
+function controllerBackground(f, alpha=1) {
+  const bg=withAlpha(new View('UIView',[new View('MTMaterialView')]),alpha);
+  const vc=new View('SBSystemApertureViewController');
+  vc.viewIfLoaded=()=>f.host;
+  vc._containerBackgroundParent=()=>bg;
+  vc.childViewControllers=()=>[];
+  f.win.controller=vc;
+  f.win.insertSubview_atIndex_(bg,0);
+  return {bg,vc};
+}
+
+test('a zero-alpha background may still have a visible opacity animation on first appearance',()=>{
+  const f=fixture('Transparent',{rounded:true,prefs:{rim:'Tắt'}});
+  const {bg,vc}=controllerBackground(f,0);
+  const position={}, bounds={};
+  bg.animations={opacity:{},position,bounds};
+  setActivity(f,true,()=>{},vc);
+  assert.deepEqual(bg.animations,{position,bounds});
+  assert.equal(bg.alpha(),0);
+  drain(f);
+  f.toggle(false);
+  assert.equal(bg.alpha(),0);
+  assert.equal(f.created,0);
+});
+
+test('a reused hidden window has no black fill before UIKit shows it, and stays clear after repaint',()=>{
+  const f=fixture('Transparent',{rounded:true,prefs:{rim:'Tắt'}});
+  const {bg}=controllerBackground(f);
+  f.win.hidden=true;
+  f.host.fill=f.content.fill=black;
+  let before;
+  const ret=f.hooks.get(f.win.type+':setHidden:')(f.win,()=>{
+    before=[f.host.fill===clear,f.content.fill===clear,bg.alpha()];
+    f.win.hidden=false;
+    f.host.fill=f.content.fill=black;
+    bg.opacity=0.8;
+    return 42;
+  },false);
+  assert.deepEqual(before,[true,true,0]);
+  assert.equal(ret,42);
+  assert.equal(bg.alpha(),0);
+  assert.equal(f.host.fill,clear);
+  assert.equal(f.content.fill,clear);
+  assert.equal(f.created,0);
+});
+
+test('a queued music resize repairs the material and content in the same callback',()=>{
+  for (const mode of ['Transparent','Liquid Glass','Glass Lite']) {
+    const f=fixture(mode,{rounded:true,prefs:{rim:'RGB'}});
+    const {bg,vc}=controllerBackground(f);
+    setActivity(f,true,()=>{},vc);
+    const before=f.win.scans, count=f.created, surface=f.host.children[0], fx=animation(surface);
+    const layout=f.hooks.get(f.host.type+':layoutSubviews');
+    for(let i=0;i<24;i++) {
+      layout(f.host,()=>{
+        bg.opacity=i%2?0.8:0;
+        bg.animations.opacity={};
+        f.content.fill=black;
+      });
+      assert.equal(bg.alpha(),0);
+      assert.equal(bg.animations.opacity,undefined);
+      assert.equal(f.content.fill,clear);
+      assert.equal(animation(surface),fx);
+    }
+    assert.equal(f.win.scans,before);
+    assert.equal(f.created,count);
+    drain(f);
+    f.toggle(false);
+    assert.equal(bg.alpha(),0.8);
+  }
+});
+
+test('a repeated content event with unchanged state cannot expose the black plate',()=>{
+  const f=fixture('Transparent',{rounded:true});
+  const {bg,vc}=controllerBackground(f);
+  setActivity(f,true,()=>{},vc);
+  const scans=f.win.scans;
+  setActivity(f,true,()=>{bg.opacity=1; f.host.fill=f.content.fill=black;},vc);
+  assert.equal(bg.alpha(),0);
+  assert.equal(f.host.fill,clear);
+  assert.equal(f.content.fill,clear);
+  assert.equal(f.win.scans,scans);
+});
+
+test('a late idle repaint after the handoff ends does not wait for periodic window discovery',()=>{
+  const f=fixture('Transparent',{rounded:true,prefs:{rim:'Tắt'}});
+  const {bg,vc}=controllerBackground(f);
+  setActivity(f,false,()=>{},vc);
+  drain(f); f.tick(7);
+  const before=f.win.scans, searches=f.searches;
+  bg.opacity=1;
+  f.content.fill=black;
+  f.tick(1);
+  assert.equal(bg.alpha(),0);
+  assert.equal(f.content.fill,clear);
+  assert.equal(f.win.scans,before);
+  assert.equal(f.searches,searches);
+  assert.equal(f.created,0);
+});
+
+test('a field-only controller can supply a background without a getter, including after replacement',()=>{
+  const f=fixture('Transparent',{rounded:true,directFields:true,prefs:{rim:'Tắt',diagnostics:true}});
+  const {bg,vc}=controllerBackground(f);
+  delete vc._containerBackgroundParent;
+  let field=bg, checks=0;
+  vc._ivarDescription=()=>{ checks++; return 'in SBSystemApertureViewController:\n  _containerBackgroundParent (UIView*): test-private-data'; };
+  vc.valueForKey_=key=>{assert.equal(key,'containerBackgroundParent');return field;};
+  setActivity(f,false,()=>{},vc);
+  assert.equal(bg.alpha(),0);
+  drain(f);
+  field=withAlpha(new View('UIView',[new View('MTMaterialView')]));
+  f.win.insertSubview_atIndex_(field,0);
+  setActivity(f,true,()=>{},vc);
+  assert.equal(field.alpha(),0);
+  drain(f);
+  assert.equal(checks,1);
+  assert.doesNotMatch(f.logs.join(' '),/test-private-data/);
+  assert.equal(f.created,0);
+  f.toggle(false);
+  assert.equal(field.alpha(),1);
+});
+
+test('no blind field reads when the field is absent, unrelated, disabled or ambiguous',()=>{
+  for(const [enabled,description] of [[false,'_containerBackgroundParent (UIView*):'],
+    [true,'_containerBackgroundParentOther (UIView*):'],[true,'_containerBackgroundParent (float):'],
+    [true,'_other (NSString*): _containerBackgroundParent (UIView*):'],[true,'']]) {
+    const f=fixture('Transparent',{directFields:enabled});
+    const {bg,vc}=controllerBackground(f);
+    delete vc._containerBackgroundParent;
+    let calls=0;
+    vc._ivarDescription=()=>description;
+    vc.valueForKey_=()=>{calls++;return bg;};
+    setActivity(f,true,()=>{},vc); drain(f);
+    assert.equal(calls,0);
+    assert.equal(bg.alpha(),1);
+  }
+});
+
+test('gain-map frame changes are handled synchronously, never detaching or hiding content',()=>{
+  const f=fixture('Transparent',{rounded:true});
+  const hook=f.hooks.get('_SBGainMapView:setFrame:');
+  const scans=f.win.scans;
+  for(let i=0;i<60;i++) {
+    const frame=[10,2,130+i,35];
+    assert.equal(hook(f.gain,()=>{f.gain.box=frame; f.gain.hidden=false;return 27;},frame),27);
+    assert.equal(f.gain.hidden,true);
+    assert.equal(f.gain.parent,f.win);
+    assert.equal(f.gain.box,frame);
+  }
+  const mixed=new View('_SBGainMapView',[new View('SBPrivacyIndicatorView')]);
+  f.win.insertSubview_atIndex_(mixed,0);
+  hook(mixed,()=>{});
+  assert.equal(mixed.hidden,false);
+  const other=new View('_SBGainMapView');
+  new View('UIWindow',[other]);
+  hook(other,()=>{});
+  assert.equal(other.hidden,false);
+  assert.equal(f.win.scans,scans);
+  f.toggle(false);
+  hook(f.gain,()=>{});
+  assert.equal(f.gain.hidden,false);
+});
+
+test('a black shadow fade is cleared even when its final opacity is already zero',()=>{
+  const f=fixture('Transparent',{rounded:true});
+  const v=f.host;
+  v.shadowOpacity=()=>0;
+  v.shadowColor=()=>1;
+  v.animations={shadowOpacity:{},position:{},opacity:{},transform:{}};
+  setActivity(f,false);
+  assert.deepEqual(v.animations,{position:{},opacity:{},transform:{}});
+});
+
+test('a reused group with new artwork must not be muted during a queued layout',()=>{
+  const f=fixture('Transparent',{rounded:true});
+  const {bg,vc}=controllerBackground(f);
+  setActivity(f,true,()=>{},vc);
+  const art=new View('UIImageView');
+  const layout=f.hooks.get(f.host.type+':layoutSubviews');
+  layout(f.host,()=>{ bg.insertSubview_atIndex_(art,0); bg.opacity=1; });
+  assert.equal(bg.alpha(),1);
+  assert.equal(art.hidden,false);
+  drain(f);
+  assert.equal(bg.alpha(),1);
 });

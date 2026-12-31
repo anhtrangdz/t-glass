@@ -185,7 +185,7 @@ function clearHostShadow(host) {
     if (!layer.respondsToSelector_("shadowOpacity")) return;
     let rec = findRecord(layer, "shadow");
     const opacity = layer.shadowOpacity();
-    if (opacity === 0 && !rec) return;
+    if (opacity === 0 && !rec && !layer.animationForKey_("shadowOpacity")) return;
     const color = layer.shadowColor();
     if (!color || !blackBackdrop(Color.colorWithCGColor_(color))) return;
     if (opacity > 0 && opacity <= 1) {
@@ -196,10 +196,8 @@ function clearHostShadow(host) {
       rec.opacity = opacity;
       layer.setShadowOpacity_(0);
     }
-    if (rec) {
-      rec.live = true;
-      if (layer.animationForKey_("shadowOpacity")) layer.removeAnimationForKey_("shadowOpacity");
-    }
+    if (rec) rec.live = true;
+    if (layer.animationForKey_("shadowOpacity")) layer.removeAnimationForKey_("shadowOpacity");
   } catch (_) { /* shadow controls are optional */ }
 }
 
@@ -401,8 +399,31 @@ function addGlass(host, box, mode, tint, win, media) {
   applyTint(rec, tint);
 }
 
-// Only use a background accessor if the controller actually implements it.
-// Blind valueForKey: lookups can raise exceptions on other system versions.
+// Mineland 2.1 uses the controller's background parent directly. Some builds
+// expose only the field. Check the exact UIKit declaration once per session
+// before asking KVC for this single key. Never cache or log the description.
+let parentField;
+function controllerBackdrop(vc) {
+  for (const key of ["containerBackgroundParent", "_containerBackgroundParent",
+      "getContainerBackgroundParent", "containerBackgroundView"]) {
+    const bg = readUI(vc,key);
+    if (bg) return bg;
+  }
+  if (nameOf(vc)!=="SBSystemApertureViewController" || parentField===false) return null;
+  try {
+    if (parentField===undefined) {
+      parentField=false;
+      const type=cls("SBSystemApertureViewController");
+      if (!type.accessInstanceVariablesDirectly() || !vc.respondsToSelector_("valueForKey:")) return null;
+      const fields=readUI(vc,"_ivarDescription");
+      parentField=typeof fields==="string" &&
+        /^\s*_containerBackgroundParent\s+\((?:UIView|SBFTouchPassThroughView|_?SBSystemAperture\w*View)\s*\*\)\s*:/m.test(fields);
+    }
+    if (parentField) return vc.valueForKey_("containerBackgroundParent");
+  } catch (_) { parentField=false; }
+  return null;
+}
+
 function backgroundParents(win, sender) {
   const list = [], root = win.rootViewController();
   const queue = sender && !same(sender, root) ? [sender] : [];
@@ -410,16 +431,10 @@ function backgroundParents(win, sender) {
   for (let i = 0; i < queue.length && i < 10; i++) {
     const vc = queue[i];
     if (/SystemApertureViewController$/.test(nameOf(vc))) {
-      for (const key of ["containerBackgroundParent", "_containerBackgroundParent",
-        "getContainerBackgroundParent", "containerBackgroundView"]) {
-        const bg = readUI(vc, key);
-        if (bg && bg.isDescendantOfView_(win)) {
-          if (!list.some(v => same(v, bg))) list.push(bg);
-          break;
-        }
-      }
+      const bg = controllerBackdrop(vc);
+      if (bg && bg.isDescendantOfView_(win) && !list.some(v=>same(v,bg))) list.push(bg);
     }
-    if (vc !== sender || same(vc, root)) queue.push(...(vc.childViewControllers() || []));
+    if (vc !== sender || same(vc, root)) queue.push(...(readUI(vc,"childViewControllers") || []));
   }
   return list;
 }
@@ -442,7 +457,8 @@ function muteParent(view) {
     let rec = findRecord(view, "parent");
     const current = view.alpha();
     if (!Number.isFinite(current) || current < 0 || current > 1) return;
-    if (!rec && !current) return;
+    // The model can already read zero while the compositor is still fading
+    // from black. Track even a parent which was transparent on arrival.
     if (!rec) {
       rec = { view, kind: "parent", alpha: current };
       records.push(rec);
@@ -453,9 +469,15 @@ function muteParent(view) {
       view.setAlpha_(0);
     }
     // Prevent UIKit from interpolating the old black group's alpha back to 0.
+  } catch (_) { hideDecoration(view); return; }
+  finishParentFade(view);
+}
+
+function finishParentFade(view) {
+  try {
     const layer = view.layer();
     if (layer.animationForKey_("opacity")) layer.removeAnimationForKey_("opacity");
-  } catch (_) { hideDecoration(view); }
+  } catch (_) { /* an unavailable animation getter is not a reason to hide a view */ }
 }
 
 // Only clear the backing of a recognized waveform. Individual equalizer bars
@@ -740,7 +762,11 @@ function applyBackgrounds(result) {
     if (rec && result.parents.some(v => same(v, group))) rec.controllerParent = true;
   }
   for (const host of result.hosts) clearHostShadow(host.view);
-  for (const v of result.fills) clearBackdrop(v);
+  for (const v of result.fills) {
+    clearBackdrop(v);
+    // The new content view may arrive before full window discovery.
+    if (!cachedFills.some(old=>same(old,v))) cachedFills.push(v);
+  }
   for (const v of result.decorations) hideDecoration(v);
 }
 
@@ -749,7 +775,6 @@ function applyBackgrounds(result) {
 function prepareIsland(host, box, win) {
   const prior = findRecord(host, "glass");
   addGlass(host, box, mode, tint, win, prior?.media || {});
-  if (!cachedFills.some(v => same(v, host))) cachedFills.push(host);
 }
 
 function refresh(discover = false, hint = null) {
@@ -920,14 +945,49 @@ function islandWindow(view) {
   return win && nameOf(win) === WINDOW ? win : null;
 }
 
-// Repair only the cached views at the start of a normal resize. No view
-// search or animation rebuild on the remaining layout callbacks.
+// A plain UIView can be recycled for artwork or controls. Revalidate just
+// the identified background branch before suppressing a new opacity write.
+function stillBackground(view) {
+  let budget=32;
+  function pure(parent,depth) {
+    if (depth>8) return false;
+    for (const v of parent.subviews() || []) {
+      if (--budget<0) return false;
+      const name=nameOf(v);
+      if (name!=="UIView" && name!=="SBFTouchPassThroughView" &&
+          !materialPart.test(name) && !namedDecor.test(name)) return false;
+      if (!pure(v,depth+1)) return false;
+    }
+    return true;
+  }
+  return pure(view,0);
+}
+
+// Also cover the background which sits behind the native container. Updating
+// only the host misses both the material's opacity and the inner black fill.
+// Never search the media tree or recreate the decoration on a resize.
+function repairUnderlay(win, except) {
+  for (const view of cachedFills) {
+    if (same(view,except)) continue;
+    const current = islandWindow(view);
+    if (current && (!win || same(win,current))) clearBackdrop(view);
+  }
+  for (const r of records) {
+    if (!r.live || r.kind !== "parent") continue;
+    const current = islandWindow(r.view);
+    if (!current || (win && !same(win,current))) continue;
+    if (r.view.alpha() > 0) {
+      if (stillBackground(r.view)) muteParent(r.view);
+      else { r.live=false; verifyEdit=true; }
+    } else finishParentFade(r.view);
+  }
+}
+
 function repairKnown() {
   busy = true;
   try {
-    for (const view of cachedFills) if (islandWindow(view)) clearBackdrop(view);
+    repairUnderlay(null,null);
     for (const r of records) {
-      if (r.live && r.kind === "parent" && islandWindow(r.view) && r.view.alpha() > 0) muteParent(r.view);
       if (r.live && r.kind === "glass" && islandWindow(r.view)) clearHostShadow(r.view);
       if (r.kind !== "hidden" || !r.live || r.view.isHidden()) continue;
       const type = nameOf(r.view);
@@ -956,7 +1016,8 @@ function handoff(win, reason, sender = null) {
   if (content || fresh || reason === "appear" || reason === "visible" ||
       (reason === "container" && !fading)) fading = {};
   if (content || fresh || !win) rediscover = true;
-  if (!switching || content || fresh || sender || reason === "container") {
+  if (!switching || content || fresh || sender || reason === "container" ||
+      reason === "visible" || reason === "plate") {
     busy = true;
     try {
       const targets = arriving ? windows.concat([arriving]) : windows;
@@ -990,7 +1051,13 @@ function layoutChanged(view) {
       // A layer-only repaint does not go through setBackgroundColor:.
       // Repair the host on this layout without walking the player tree.
       busy = true;
-      try { updateNative(ring); }
+      try {
+        updateNative(ring);
+        if (switching || fading) {
+          repairUnderlay(ring.win,view);
+          clearHostShadow(view);
+        }
+      }
       finally { busy = false; }
     }
   }
@@ -1050,9 +1117,12 @@ function layoutChanged(view) {
   });
 }
 
-function watch(name, selector, didChange) {
+function watch(name, selector, didChange, before = null) {
   try {
     return !!cls(name) && hook(name, selector, (view, orig, arg) => {
+      if (before && active()) {
+        try { before(view,arg); } catch (_) { rediscover=true; }
+      }
       const result = orig();
       if (active()) try { didChange(view, arg); }
       catch (_) { layoutChanged(view); }
@@ -1065,13 +1135,24 @@ onPrefs(() => configure());
 onSwitch(on => { enabled = !!on; configure(true); });
 configure(true);
 const followsLayout = watch(CONTAINER, "layoutSubviews", layoutChanged);
+// A reused window may already be black while hidden. Clear its verified
+// backgrounds before presentation; UIKit can then replace them inside orig,
+// so the normal post-appearance pass still runs.
+function beforeShow(win, sender) {
+  if (!win || nameOf(win)!==WINDOW) return;
+  busy=true;
+  try { applyBackgrounds(inspect(win,false,false,true,sender)); }
+  finally { busy=false; }
+}
 watch(WINDOW, "setHidden:", (win, hide) => {
   if (!hide && nameOf(win) === WINDOW) handoff(win, "visible");
+}, (win,hide)=>{
+  if (!hide && win.isHidden()) beforeShow(win,null);
 });
 for (const selector of ["viewWillAppear:", "viewDidAppear:"]) {
   watch("SBSystemApertureViewController", selector, controller => {
     handoff(islandWindow(readUI(controller, "viewIfLoaded")), "appear", controller);
-  });
+  }, selector==="viewWillAppear:" ? vc=>beforeShow(islandWindow(readUI(vc,"viewIfLoaded")),vc) : null);
 }
 try {
   const controller = "SBSystemApertureController";
@@ -1084,6 +1165,10 @@ try {
         const reason = changed ? (activity ? "player" : "idle") : "content";
         try { handoff(islandWindow(readUI(vc, "viewIfLoaded")), reason, vc); }
         catch (_) { layoutChanged(null); }
+      } else if (active()) {
+        // A repeated containsAnyContent value can still accompany a repaint.
+        // Keep the queued discovery and repair only already-known surfaces.
+        try { repairKnown(); } catch (_) { rediscover=true; }
       }
       return result;
     });
@@ -1091,6 +1176,12 @@ try {
 // Observe only Island-specific types. A newly inserted leaf or an initially
 // hidden one may not yet be in records when iOS requests it be shown.
 for (const type of backdropTypes) {
+  // A gain map can be reused without another window or visibility event.
+  // Keep the native view attached so its geometry and undo state survive.
+  if (/GainMapView$/.test(type)) watch(type,"setFrame:",view=>{
+    if (view.isHidden() || nameOf(view)!==type || !islandWindow(view)) return;
+    if (!(view.subviews() || []).length) hideDecoration(view);
+  });
   watch(type, "didMoveToWindow", view => {
     const win = islandWindow(view);
     if (!win) return;
@@ -1193,14 +1284,12 @@ every(1, () => {
   } else if (ticks % 20 === 0) refresh(true);
   else if (!followsLayout && ticks % 2 === 0) refresh();
   else {
-    busy = true;
     try {
       for (const r of records) {
         if (!r.live || r.kind !== "glass" || !r.win || r.win.isHidden() || r.view.isHidden()) continue;
-        if (same(islandWindow(r.view),r.win)) updateNative(r);
-        else verifyEdit = true;
+        if (!same(islandWindow(r.view),r.win)) verifyEdit = true;
       }
+      repairKnown();
     } catch (_) { verifyEdit = true; }
-    finally { busy = false; }
   }
 });
