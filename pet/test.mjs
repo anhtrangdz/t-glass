@@ -10,6 +10,36 @@ const raw=read('../'+entry.file), pkg=JSON.parse(raw);
 const sheets=JSON.parse(pkg.script.split(';\n')[0].slice('const sheets='.length));
 const options=pkg.prefs[0].options;
 const original=sheets.slice(0,8),goku=sheets.slice(8);
+test('all downloads fit the jinsb byte limits including embedded art and metadata',()=>{
+  const index=read('../repo.json');
+  assert.ok(index.length<=8*1024*1024);
+  for(const p of JSON.parse(index).packages){
+    const data=read('../'+p.file);
+    assert.ok(data.length<=2*1024*1024,p.file+' too large: '+data.length);
+    assert.equal(createHash('sha256').update(data).digest('hex'),p.sha256);
+  }
+});
+test('0.2.1 retains every frame, palette, alpha value and timing from 0.2.0',()=>{
+  if(entry.version!=='0.2.1')return;
+  const old=JSON.parse(read('../packages/'+entry.id+'-0.2.0.json'));
+  const before=JSON.parse(old.script.split(';\n')[0].slice('const sheets='.length));
+  assert.equal(before.length,sheets.length);
+  function fingerprint(base64){
+    const b=Buffer.from(base64,'base64'),sum=createHash('sha256');
+    for(let i=8;i<b.length;){
+      const size=b.readUInt32BE(i),kind=b.toString('ascii',i+4,i+8);
+      const data=b.subarray(i+8,i+8+size);
+      sum.update(kind).update(kind==='IDAT'?inflateSync(data):data);
+      i+=size+12;
+    }
+    return sum.digest('hex');
+  }
+  for(const [i,{png,...meta}] of sheets.entries()){
+    const {png:prior,...originalMeta}=before[i];
+    assert.deepEqual(meta,originalMeta);
+    assert.equal(fingerprint(png),fingerprint(prior),meta.name);
+  }
+});
 test('catalog, legacy choices and all five Goku scenes match this release',()=>{
   assert.equal(createHash('sha256').update(raw).digest('hex'),entry.sha256);
   assert.equal(sheets.length,13);

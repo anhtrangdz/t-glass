@@ -15,13 +15,13 @@
     {
       "id": "io.github.anhtrangdz.tpet",
       "name": "T-Pet",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
       "description": "Thêm Goku với 5 hiệu ứng dưới và quanh Dynamic Island, giữ 8 nhân vật cũ. Dùng riêng hoặc cùng T-Glass. Cần có Dynamic Island đang hoạt động. Sprite Goku của que- / qsab101.",
-      "file": "packages/io.github.anhtrangdz.tpet-0.2.0.json",
-      "sha256": "9ea387e1995a3eb43f91d349876a92abd439f0c3de5f24e04bef7cdf90b8cee6"
+      "file": "packages/io.github.anhtrangdz.tpet-0.2.1.json",
+      "sha256": "557bc645d6b425072b76a90a0f41069c707cf6fa717bb36a3949033ecdf212ad"
     }
   ]
 }

@@ -33,9 +33,16 @@ const petPkg=encode({...petMeta,prefs:petPrefs,script:petScript});
 const petFile='packages/'+petMeta.id+'-'+petMeta.version+'.json';
 const petHash=createHash('sha256').update(petPkg).digest('hex');
 repo.packages.push({...petMeta,file:petFile,sha256:petHash});
+// jinsb/Sources.m checks the complete UTF-8 download, including JSON and base64.
+const catalog=encode(repo);
+for(const [name,body,limit] of [[file,pkg,2*1024*1024],[petFile,petPkg,2*1024*1024],['repo.json',catalog,8*1024*1024]]){
+  const size=Buffer.byteLength(body,'utf8');
+  assert.ok(size<=limit,`${name}: ${size} bytes exceeds jinsb limit of ${limit}`);
+  console.log(name,size,'bytes,',limit-size,'bytes free');
+}
 mkdirSync(join(root, 'packages'), { recursive: true });
 writeFileSync(join(root, file), pkg);
 writeFileSync(join(root, petFile),petPkg);
-writeFileSync(join(root, 'repo.json'), encode(repo));
+writeFileSync(join(root, 'repo.json'), catalog);
 console.log(file, sha256);
 console.log(petFile,petHash);

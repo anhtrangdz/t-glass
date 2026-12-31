@@ -1,11 +1,13 @@
-# T-Pet 0.2.0
+# T-Pet 0.2.1
+
+Bản 0.2.1 sửa lỗi tải gói quá lớn của 0.2.0 bằng cách nén lại ảnh PNG, giữ nguyên tất cả khung hình và tốc độ. Gói mới có dung lượng 2.004.578 byte, dưới [giới hạn 2 MiB của jinsb](https://github.com/34306/jinsb/blob/4f10e29bcc2f01d9b9ec2c1f642d7ed1fdfc5758/jinsb/Sources.m#L9).
 
 T-Pet thêm 5 cảnh Goku vào bộ 8 nhân vật pixel. Gói chạy độc lập, có thể dùng cùng T-Glass 0.7.1 và dựa trên [giao diện JavaScript của jinsb](https://github.com/34306/jinsb/blob/main/source_template/README.md) của Huy Nguyễn (34306). Sprite Goku Ultra Instinct do **que- / qsab101 (DeviantArt)** thực hiện, theo ghi công trên bộ hình người dùng cung cấp.
 
 ## Cài đặt
 
 1. Bật sẵn Dynamic Island. Mở [nguồn T-Glass](https://raw.githubusercontent.com/anhtrangdz/t-glass/main/repo.json) trong Sources của jinsb và làm mới danh sách.
-2. Tìm gói **T-Pet**, chọn **Update** nếu đang dùng bản 0.1.0 hoặc **Install** khi cài lần đầu. Bật gói và nhấn **Insert**. Nếu một phiên cũ chưa nhận gói mới, mở lại jinsb rồi nhấn **Insert**.
+2. Tìm gói **T-Pet**, kiểm tra phiên bản **0.2.1** và chọn **Update** nếu đã cài hoặc **Install** khi cài lần đầu. Bật gói và nhấn **Insert**. Nếu một phiên cũ chưa nhận gói mới, mở lại jinsb rồi nhấn **Insert**.
 3. Chọn **Nhân vật** trong T-Pet. Mặc định là Momo, cao 30 pt, ở giữa sát mép dưới. Trên SE 3 có thể giảm còn 24–28 pt để tránh hàng biểu tượng đầu tiên. T-Pet cho phép thao tác chạm đi qua nhân vật.
 4. Chọn **Êm**, **Bình thường**, **Nhanh** hoặc **Tĩnh**. Tắt T-Pet để gỡ nhân vật. Gói không đổi nền hay viền Island.
 
@@ -45,6 +47,8 @@ Mở tệp [preview.html](preview.html) đã tải về bằng trình duyệt đ
 Nếu không thấy nhân vật, bật **Ghi log chẩn đoán**. Dòng `[T-Pet] waiting for Island` cho biết gói chưa tìm được khung phù hợp. Dòng `window clips pet` cho biết thiếu chỗ bên dưới trong cửa sổ hiển thị. Thử giảm chiều cao và khoảng cách. Gói không thay đổi vùng cắt của cửa sổ hệ thống.
 
 ## Tạo lại và kiểm tra
+
+Nếu vừa xuất lại ảnh PNG, có thể cài `npm install --no-save --package-lock=false @gfx/zopfli@1.0.15` và chạy `node pet/compress.mjs` để nén lại trước khi đóng gói. Các ảnh có sẵn trong kho đã được nén. Trình đóng gói kiểm tra dung lượng thực tế của từng tệp JSON trước khi ghi.
 
 Từ thư mục gốc, chạy `node build.mjs` để đóng gói hai mục trong danh mục và `node --test test.mjs pet/test.mjs` để kiểm tra. Node.js 22.15 trở lên hỗ trợ các hàm kiểm tra PNG trong bộ thử nghiệm.
 
