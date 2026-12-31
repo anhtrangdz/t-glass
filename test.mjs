@@ -167,7 +167,7 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
       hooks.set(cls + ':' + method, fn);
       return true;
     },
-    after: (delay, fn) => queue.push({ delay, fn }),
+    after: (delay, fn) => queue.push({ delay, fn, at:(session.time || 0)+Math.round(delay*1000) }),
     log: line => logs.push(line),
     onSwitch: fn => { session.toggle = fn; },
     onPrefs: fn => { session.change = fn; },
@@ -1999,6 +1999,69 @@ function controllerBackground(f, alpha=1) {
   f.win.insertSubview_atIndex_(bg,0);
   return {bg,vc};
 }
+
+test('a bounded window walk cannot retire the attached Island at settlement or between taps',()=>{
+  for (const mode of ['Transparent','Glass Lite','Liquid Glass']) {
+    for (const siblings of [0,96]) {
+      const f=fixture(mode,{rounded:true,prefs:{minimal:false}});
+      const {vc}=controllerBackground(f);
+      f.content.fill=black;
+      setActivity(f,true,()=>{},vc);
+      const surface=f.host.children[0];
+      f.content.paintLog=[];
+      for (let n=0;n<siblings;n++) f.win.insertSubview_atIndex_(new View('UIView'),0);
+      const check=()=>{
+        assert.equal(surface.parent,f.host,mode+' lost its surface at '+f.time);
+        assert.equal(f.content.fill,clear);
+        assert.equal(f.gain.hidden,true);
+        assert.ok(!f.content.paintLog.includes(black));
+      };
+      const event=new View('UIEvent'),touch=new View('UITouch');
+      event.type=()=>0; event.allTouches=()=>[touch]; touch.phase=()=>0; touch.window=()=>f.win;
+      const tap=()=>f.hooks.get(f.win.type+':sendEvent:')(f.win,check,event);
+      let heartbeat=1000;
+      for (const time of [0,10,2000,4000,4010]) {
+        for (;;) {
+          f.queue.sort((a,b)=>a.at-b.at);
+          const next=f.queue[0]?.at??Infinity;
+          if(Math.min(next,heartbeat)>time) break;
+          f.time=Math.min(next,heartbeat);
+          if(next<=heartbeat) f.queue.shift().fn();
+          else {f.timers.get(1)();heartbeat+=1000;}
+          check();
+        }
+        f.time=time;
+        tap();check();
+      }
+      surface.removeFromSuperview();
+      tap();check();
+      const fresh=musicHost(f,213,36);
+      f.win.insertSubview_atIndex_(fresh,f.win.children.length);
+      f.hooks.get(fresh.type+':didMoveToWindow')(fresh,()=>{});
+      assert.ok(fresh.children.some(v=>v.tag()===0x54474c53));
+      f.toggle(false);
+      assert.equal(f.content.fill,black);
+      assert.equal(surface.parent,null);
+    }
+  }
+});
+
+test('glass modes use independent rim choices on the same retained host',()=>{
+  const f=fixture('Liquid Glass',{rounded:true,prefs:{rim:'Tĩnh',rimLiquid:'RGB',
+    rimLite:'Tắt',rimTransparent:'Nhịp thở',minimal:false}});
+  for(let n=0;n<96;n++) f.win.insertSubview_atIndex_(new View('UIView'),0);
+  for(const mode of ['Liquid Glass','Glass Lite','Transparent','Liquid Glass']) {
+    f.prefs.mode=mode;f.change();
+    const surface=f.host.children.find(v=>v.tag()===0x54474c53);
+    if(mode==='Glass Lite') {
+      assert.equal(surface,undefined);assert.equal(f.host.fill.a,0.25);
+    } else {
+      assert.equal(surface.type,mode==='Liquid Glass'?'UIVisualEffectView':'UIView');
+      assert.ok(animation(surface));assert.equal(f.host.fill,clear);
+    }
+  }
+  assert.ok(pkg.prefs.every(p=>p.kind!=='note'));
+});
 
 test('first Liquid Glass tap after one, two or three idle seconds keeps glass during native dispatch',()=>{
   for (const idle of [0,1,2,3]) {

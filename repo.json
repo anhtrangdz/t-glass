@@ -4,13 +4,13 @@
     {
       "id": "io.github.anhtrangdz.tglass",
       "name": "T-Glass",
-      "version": "0.8.1",
+      "version": "0.8.2",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Chuẩn bị kính ngay lần chạm đầu sau khi Island nghỉ. Chặn yêu cầu tô đen, hiện nền và tăng độ đục trên các lớp nền đã nhận diện. Tham khảo Mineland của Huy Nguyễn (34306).",
-      "file": "packages/io.github.anhtrangdz.tglass-0.8.1.json",
-      "sha256": "f266fc8b6ba08b9c48840f7c24a7fd3a40018b2a8fcbe759140c55a79a3e673b"
+      "description": "Nền và viền Dynamic Island.",
+      "file": "packages/io.github.anhtrangdz.tglass-0.8.2.json",
+      "sha256": "0102aec6118ced233f3b0cb720310b2ce2fd4c986d2066d31ae3e45ca5ab4367"
     },
     {
       "id": "io.github.anhtrangdz.tpet",

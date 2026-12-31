@@ -1,10 +1,14 @@
-# T-Glass 0.8.1 cho jinsb
+# T-Glass 0.8.2 cho jinsb
 
 Nguồn này cũng có **[T-Pet 0.3.2](pet/README.md)** với 8 nhân vật cũ và 5 hiệu ứng Goku. Làm mới **Sources** rồi cập nhật từng gói đang dùng.
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.8.1. Chưa kiểm thử trên SE 3 thật.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.8.2. Chưa kiểm thử trên SE 3 thật.
+
+Ở 0.8.2, **Viền Transparent**, **Viền Glass Lite** và **Viền Liquid Glass** cho phép chọn kiểu hiệu ứng riêng. Chọn **Mặc định** để dùng kiểu viền đã lưu trước đó. Original tiếp tục dùng kiểu viền mặc định. Màu, độ dày và chu kỳ là các tùy chọn dùng chung.
+
+Khi cửa sổ có nhiều lớp, bản 0.8.1 có thể tháo kính và trả màu nền cũ sau khi chỉ kiểm tra được một phần cây giao diện. 0.8.2 kiểm tra trực tiếp khung Island đã biết có còn gắn vào đúng cửa sổ hay không. Mô phỏng kiểm tra cửa sổ bình thường và cửa sổ có thêm 96 lớp, với các lần chạm cách nhau 10 mili giây và hai giây. Chưa xác định được cấu trúc cửa sổ trên máy gặp lỗi.
 
 Ở bản 0.8.1, khi cửa sổ Island nhận lần chạm đầu hoặc kết thúc cử chỉ, gói chuẩn bị nền và gắn lại kính nếu cần ngay trong lượt xử lý đó. Gói bỏ qua lệnh tô đen, tăng độ đục và hiện lại các nền đã nhận diện khi ba chế độ kính đang bật. Khi bật chẩn đoán, dòng `[T-Glass] touch phase=` cho biết số khung và nhóm nền trước và sau sự kiện, cùng việc gắn lại lớp trang trí. Để đối chiếu trên máy, chọn Liquid Glass, để yên ba giây rồi chạm, sau đó chạm tiếp ngay.
 
@@ -103,7 +107,7 @@ Chọn **Original** và **Kiểu viền → Tắt** để trả lại màu, vi�
 
 ## Cập nhật
 
-Làm mới **Sources** rồi nhấn **Update** lên **0.8.1**. Nếu phiên đang chạy vẫn giữ bản cũ, đóng và mở lại jinsb một lần để nạp mã mới. Bấm **Insert** và chọn kiểu viền mong muốn. Giữ jinsb chạy nền.
+Làm mới **Sources** rồi nhấn **Update** lên **0.8.2**. Nếu phiên đang chạy vẫn giữ bản cũ, đóng và mở lại jinsb một lần để nạp mã mới. Bấm **Insert** và chọn kiểu viền mong muốn. Giữ jinsb chạy nền.
 
 Để cài mới, vào **Sources → +**, dán liên kết sau rồi chọn **T-Glass**.
 

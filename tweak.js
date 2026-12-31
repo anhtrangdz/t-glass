@@ -750,6 +750,7 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
   const sharedMedia = {};
   let context = sharedMedia;
   let budget = 80, mediaBudget = 40;
+  let depthLimited = false;
   function trace(depth, name, view) {
     if (!diagnostic) return;
     const rect = view.bounds();
@@ -784,7 +785,8 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
     }
   }
   function visit(view, depth, inside, background, legacy) {
-    if (depth > 10 || budget-- <= 0) return false;
+    if (depth > 10) { depthLimited = true; return false; }
+    if (budget-- <= 0) return false;
     const name = nameOf(view);
     if (name==="UIView" && view.tag()===PET_TAG) return false;
     if ((name === "UIVisualEffectView" || name === "UIView") && view.tag() === TAG) {
@@ -928,7 +930,16 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
       }
     }
   }
-  return { hosts, fills, decorations, groups, parents, lines, waves, waveRoots, torches, parts };
+  const limited = depthLimited || budget<=0;
+  if (limited && !original) {
+    for (const r of records) {
+      if (r.kind!=="glass" || !same(r.win,win) || !same(islandWindow(r.view),win) ||
+          hosts.some(h=>same(h.view,r.view))) continue;
+      const box=r.view.bounds();
+      if (fits(box)) hosts.push({view:r.view,box,win,media:r.media || {}});
+    }
+  }
+  return { hosts, fills, decorations, groups, parents, lines, waves, waveRoots, torches, parts, limited };
 }
 
 let fixTorch=true, cachedTorches=[];
@@ -1004,6 +1015,27 @@ function prepareIsland(host, box, win) {
   addGlass(host, box, mode, tint, win, prior?.media || {});
 }
 
+// The walk is bounded for SE devices. Failure to reach an already attached
+// native Island is not a removal event. Revalidate its identity and window
+// before allowing the normal sweep to restore or detach its visual state.
+function retainAttachedIsland(win, fills, parents) {
+  for (const rec of records) {
+    if (rec.live) continue;
+    const view = rec.owner || rec.view;
+    if (!same(readUI(view,"window"),win)) continue;
+    const type = nameOf(view);
+    if (type===CONTAINER || type===CONTENT) {
+      if (rec.kind==="glass" && !same(rec.win,win)) continue;
+      rec.live = true;
+      if (!fills.some(v=>same(v,view))) fills.push(view);
+    } else if (rec.kind==="hidden" && namedDecor.test(type) && !(view.subviews() || []).length) {
+      rec.live = true;
+    } else if (rec.kind==="parent" && (namedDecor.test(type) || parents.some(p=>same(p,view))) && stillBackground(view)) {
+      rec.live = true;
+    }
+  }
+}
+
 function refresh(discover = false, hint = null) {
   if (busy) return;
   busy = true;
@@ -1041,6 +1073,10 @@ function refresh(discover = false, hint = null) {
       // Original compares plates across all windows once all hosts are known.
       applyBackgrounds(result);
       fills.push(...result.fills);
+      if (result.limited && mode!=="Original") {
+        retainAttachedIsland(win,fills,result.parents);
+        if (diagnostic) tree.push("bounded Island layout");
+      }
       for (const v of result.waves) {
         try {
           clearWave(v);
@@ -1091,6 +1127,17 @@ function refresh(discover = false, hint = null) {
   } finally { busy = false; }
 }
 
+// didMoveToWindow names a real incoming host even when it is beyond the
+// window walk's limit and has never been seen on this device before.
+function attachKnownHost(view,win) {
+  if (mode==="Original" || nameOf(view)!==CONTAINER || findRecord(view,"glass")) return;
+  const box=view.bounds();
+  if (!fits(box)) return;
+  busy=true;
+  try { prepareIsland(view,box,win); paintEdges(); }
+  finally { busy=false; }
+}
+
 function attached() {
   try {
     let found = false;
@@ -1110,7 +1157,7 @@ function preferences() {
     mode: ["Liquid Glass", "Glass Lite", "Transparent"].includes(next) ? next : "Original",
     tint: Number.isFinite(value) ? Math.max(0, Math.min(80, value)) : 25,
     wave: pref("wave") !== false, deep: pref("deepWave") !== false, torch:pref("torch")!==false,
-    debug: !!pref("diagnostics"), edge: options()
+    debug: !!pref("diagnostics"), edge: options(next)
   };
 }
 
@@ -1300,7 +1347,10 @@ function layoutChanged(view) {
     const ring = findRecord(view, "glass");
     if (!ring || (!queued && ring.overlay && !same(ring.overlay.superview(), view))) {
       const win = islandWindow(view);
-      if (win && fits(view.bounds())) handoff(win, "container");
+      if (win && fits(view.bounds())) {
+        handoff(win,"container");
+        attachKnownHost(view,win);
+      }
     } else if (ring.originalRim) {
       // UIKit drives the intermediate sizes. Coalesce geometry reads and
       // border writes instead of doing them on every frame of a gesture.
@@ -1580,6 +1630,7 @@ for (const type of [CONTAINER, CONTENT]) {
     try { clearBackdrop(view); }
     finally { busy = false; }
     handoff(win, "container");
+    attachKnownHost(view,win);
   });
   try {
     if (cls(type)) hook(type, "setBackgroundColor:", (view, orig, color) => {

@@ -1,11 +1,11 @@
 {
   "id": "io.github.anhtrangdz.tglass",
   "name": "T-Glass",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Chuẩn bị kính ngay lần chạm đầu sau khi Island nghỉ. Chặn yêu cầu tô đen, hiện nền và tăng độ đục trên các lớp nền đã nhận diện. Tham khảo Mineland của Huy Nguyễn (34306).",
+  "description": "Nền và viền Dynamic Island.",
   "prefs": [
     {
       "kind": "choice", "key": "mode", "title": "Nền Island",
@@ -13,16 +13,28 @@
       "default": "Transparent"
     },
     {
-      "kind": "note", "title": "Original giữ nền iOS, chỉ đổi viền. Transparent làm trong nền. Glass Lite và Liquid Glass dùng mức tối bên dưới."
-    },
-    {
       "kind": "slider", "key": "tint", "title": "Độ tối kính (%)",
       "min": 0, "max": 80, "step": 5, "default": 25
     },
     {
-      "kind": "choice", "key": "rim", "title": "Kiểu viền",
+      "kind": "choice", "key": "rim", "title": "Kiểu viền mặc định",
       "options": ["Tắt", "Tĩnh", "Nhịp thở", "Nhịp đôi", "RGB", "Cực quang", "Gợn sóng"],
       "default": "Tĩnh"
+    },
+    {
+      "kind": "choice", "key": "rimTransparent", "title": "Viền Transparent",
+      "options": ["Mặc định", "Tắt", "Tĩnh", "Nhịp thở", "Nhịp đôi", "RGB", "Cực quang", "Gợn sóng"],
+      "default": "Mặc định"
+    },
+    {
+      "kind": "choice", "key": "rimLite", "title": "Viền Glass Lite",
+      "options": ["Mặc định", "Tắt", "Tĩnh", "Nhịp thở", "Nhịp đôi", "RGB", "Cực quang", "Gợn sóng"],
+      "default": "Mặc định"
+    },
+    {
+      "kind": "choice", "key": "rimLiquid", "title": "Viền Liquid Glass",
+      "options": ["Mặc định", "Tắt", "Tĩnh", "Nhịp thở", "Nhịp đôi", "RGB", "Cực quang", "Gợn sóng"],
+      "default": "Mặc định"
     },
     {
       "kind": "choice", "key": "accent", "title": "Màu viền",
@@ -55,10 +67,6 @@
     },
     {
       "kind": "switch", "key": "diagnostics", "title": "Ghi log chẩn đoán", "default": false
-    },
-    {
-      "kind": "note",
-      "title": "Tĩnh tiết kiệm pin. Gợn sóng chạy khi mở hoặc thu Island. Music Tint dùng màu trình phát nếu có. Chọn Original và viền Tắt để hoàn tác toàn bộ."
     }
   ]
 }

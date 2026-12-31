@@ -23,8 +23,10 @@ function displayOn() {
   } catch (_) { return true; }
 }
 
-function options() {
-  const style = pref("rim"), color = pref("accent");
+function options(mode) {
+  const key = {"Transparent":"rimTransparent","Glass Lite":"rimLite","Liquid Glass":"rimLiquid"}[mode];
+  const override = key && pref(key);
+  const style = styles.includes(override) ? override : pref("rim"), color = pref("accent");
   function number(key, lo, hi, fallback) {
     const n = Number(pref(key) ?? fallback);
     return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fallback;
