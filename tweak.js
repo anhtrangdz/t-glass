@@ -15,6 +15,7 @@ const nameOf = v => String(v.class());
 // JS wrappers for one native view are not guaranteed to be identical.
 const same = (a, b) => a === b || !!(a && b && a.isEqual_(b));
 const records = [];
+let originalParts = [];
 const spare = {};
 const inactive = [];
 let enabled = true, lastReport = "", lastTree = "", busy = false;
@@ -70,6 +71,7 @@ function sweep(all) {
     }
   }
   if (all) {
+    originalParts = [];
     for (const rec of inactive.splice(0)) {
       try { restoreNative(rec); } catch (_) {}
     }
@@ -654,12 +656,80 @@ function torchAttached(parent,child) {
   } finally { busy=false; }
   layoutChanged(parent);
 }
+// A compact idle pill can stay in the middle or along the top of a wider
+// player. Compare frames in one coordinate space, including across windows.
+function insidePlayer(frame, players) {
+  const [x,y,w,h]=frame;
+  if (!(h>=16 && h<=52 && w>=Math.max(56,1.8*h) && w<=164)) return false;
+  return players.some(({frame:[px,py,pw,ph]})=>
+    pw>=w+8 && ph>=h-2 && Math.abs(x+w/2-px-pw/2)<=3 &&
+    (Math.abs(y+h/2-py-ph/2)<=3 || (ph>64 && y>=py-2 && y<=py+16)));
+}
+
+function frameInWindow(view,box,win,reference) {
+  const frame=view.convertRect_toView_(box,win);
+  if (same(win,reference)) return frame;
+  if (win.respondsToSelector_("convertRect:toWindow:"))
+    return win.convertRect_toWindow_(frame,reference);
+  return view.convertRect_toView_(box,reference);
+}
+
+function clearIdleFill(view) {
+  clearFill(view,true);
+  if (findRecord(view,"fill")?.live) clearOpaque(view);
+}
+
+// Only touch an idle backing while it is contained by a visible player.
+// Keep the actual host, its content, touches and iOS animations attached.
+function syncOriginal() {
+  const players=[];
+  let reference=null;
+  for (const r of records) {
+    if (r.kind!=="glass") r.live=false;
+    if (!r.originalRim) continue;
+    r.covered=true;
+    if (!r.live || r.win.isHidden() || r.view.isHidden() || !same(r.view.window(),r.win)) continue;
+    if (readUI(r.win,"alpha")===0 || readUI(r.view,"alpha")===0) continue;
+    const box=r.view.bounds();
+    if (!fits(box)) continue;
+    r.box=box;
+    if (!reference) reference=r.win;
+    const frame=frameInWindow(r.view,box,r.win,reference);
+    if (!fits(frame)) continue;
+    r.covered=false;
+    players.push({r,frame});
+  }
+  if (players.length>1) for (const {r,frame} of players) {
+    if (!insidePlayer(frame,players)) continue;
+    r.covered=true;
+    clearIdleFill(r.view);
+  }
+  if (players.length) for (const {view,win,plain,content} of originalParts) {
+    if (win.isHidden() || !same(view.window(),win)) continue;
+    const frame=frameInWindow(view,view.bounds(),win,reference);
+    if (!insidePlayer(frame,players)) continue;
+    if (content) {
+      clearIdleFill(view);
+      continue;
+    }
+    if (plain && (view.isUserInteractionEnabled() || !blackBackdrop(view.backgroundColor()))) continue;
+    if (!(view.subviews() || []).length) hideDecoration(view);
+  }
+  // Release immediately on collapse or reuse, even during a queued handoff.
+  for (let i=records.length-1;i>=0;i--) {
+    const r=records[i];
+    if (r.live || r.kind==="glass") continue;
+    undo(r);
+    records.splice(i,1);
+  }
+}
+
 function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null) {
   const original = mode==="Original";
   const parents = original ? [] : backgroundParents(win, sender);
   if (original) fixWave=false;
   const hosts = [], fills = [], decorations = [], groups = [], lines = [], waves = [];
-  const plates = [], waveRoots = [], torches = [];
+  const plates = [], waveRoots = [], torches = [], parts = [];
   const wantsMedia = !backgroundOnly && edge.style !== "Tắt" && edge.color === "Music Tint";
   const sharedMedia = {};
   let context = sharedMedia;
@@ -722,12 +792,20 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
         hosts.push({ view, box, win, media: context });
       }
       if (!original) fills.push(view);
-      if (content) { media(view, 0); return false; }
+      if (content) {
+        if (original && (islandFill(view.backgroundColor()) || findRecord(view,"fill")))
+          parts.push({view,win,content:true});
+        media(view, 0);
+        return false;
+      }
     }
     if (original) {
-      // Discovery only: avoid collecting or muting any system background,
-      // waveform, flashlight, shadow or material.
-      for (const child of view.subviews() || []) {
+      const children=view.subviews() || [];
+      const plain=name==="UIView";
+      if (!children.length && ((name!==CURTAIN && namedDecor.test(name)) ||
+          (plain && !view.isUserInteractionEnabled() && blackBackdrop(view.backgroundColor()))))
+        parts.push({view,win,plain});
+      for (const child of children) {
         if (budget<=0) break;
         visit(child,depth+1,false,false,false);
       }
@@ -833,7 +911,7 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
       }
     }
   }
-  return { hosts, fills, decorations, groups, parents, lines, waves, waveRoots, torches };
+  return { hosts, fills, decorations, groups, parents, lines, waves, waveRoots, torches, parts };
 }
 
 let fixTorch=true, cachedTorches=[];
@@ -931,16 +1009,17 @@ function refresh(discover = false, hint = null) {
     }
     // A newly attached aperture can be ahead of the system window list.
     if (hint && !hint.isHidden() && !windows.some(w => same(w, hint))) windows = windows.concat([hint]);
-    const tree = [], hosts = [], fills = [], torches = [];
+    const tree = [], hosts = [], fills = [], torches = [], parts = [];
     let waveViews = 0;
     for (const rec of records) rec.live = false;
     for (const win of windows) {
       const result = inspect(win, diagnostic, fixWave);
       hosts.push(...result.hosts);
+      parts.push(...result.parts);
       torches.push(...result.torches);
       waveViews += result.waves.length;
       // The system can put the center plate in another aperture window.
-      // Remove it in all modes, before creating any backdrop-sampling material.
+      // Original compares plates across all windows once all hosts are known.
       applyBackgrounds(result);
       fills.push(...result.fills);
       for (const v of result.waves) {
@@ -958,10 +1037,14 @@ function refresh(discover = false, hint = null) {
     }
     cachedFills = fills;
     cachedTorches = torches;
+    originalParts = parts;
     for (const h of hosts) addGlass(h.view, h.box, mode, tint, h.win, h.media);
     // Keep both windows intact for as long as they are being composited.
-    if (!switching) sweep(false);
+    // Original must renew the smaller plate before sweeping, or every
+    // discovery briefly restores black and then clears it again.
+    if (!switching && mode!=="Original") sweep(false);
     paintEdges();
+    if (!switching && mode==="Original") sweep(false);
     const current = records.filter(r => r.live);
     const glass = current.find(r => r.kind === "glass");
     const parents = current.filter(r => r.kind === "parent").length;
@@ -1170,14 +1253,16 @@ function handoff(win, reason, sender = null) {
     busy = true;
     try {
       const targets = arriving ? windows.concat([arriving]) : windows;
-      const incoming = [];
+      const incoming = [], parts = [];
       for (const w of targets) {
         const result = inspect(w, false, false, true, sender);
         applyBackgrounds(result);
         incoming.push(...result.hosts);
+        parts.push(...result.parts);
       }
+      originalParts=parts;
       for (const h of incoming) prepareIsland(h.view, h.box, h.win);
-      if (incoming.length) paintEdges();
+      if (incoming.length || mode==="Original") paintEdges();
       if (diagnostic) log("[T-Glass] handoff " + reason + " windows=" + targets.length);
     } catch (_) { rediscover = true; }
     finally { busy = false; }
@@ -1196,7 +1281,11 @@ function layoutChanged(view) {
     if (!ring || (!queued && ring.overlay && !same(ring.overlay.superview(), view))) {
       const win = islandWindow(view);
       if (win && fits(view.bounds())) handoff(win, "container");
-    } else if (!ring.originalRim && queued && islandWindow(view)) {
+    } else if (ring.originalRim) {
+      // UIKit drives the intermediate sizes. Coalesce geometry reads and
+      // border writes instead of doing them on every frame of a gesture.
+      if (!queued) paintEdges();
+    } else if (queued && islandWindow(view)) {
       // A layer-only repaint does not go through setBackgroundColor:.
       // Repair the host on this layout without walking the player tree.
       busy = true;
@@ -1257,11 +1346,15 @@ function layoutChanged(view) {
   }
   after(0.02, () => {
     if (ticket !== layoutTicket || !queued) return;
+    const changed=dirty;
     dirty = false;
     if (needsDiscovery()) {
       refresh(true, arriving);
     }
-    else try { repairKnown(); } catch (_) { rediscover = true; }
+    else try {
+      if (changed && mode==="Original") paintEdges();
+      else repairKnown();
+    } catch (_) { rediscover = true; }
     after(0.16, settle);
   });
 }
@@ -1295,6 +1388,7 @@ function beforeShow(win, sender) {
 }
 watch(WINDOW, "setHidden:", (win, hide) => {
   if (!hide && nameOf(win) === WINDOW) handoff(win, "visible");
+  else if (hide && mode==="Original" && nameOf(win)===WINDOW) paintEdges();
 }, (win,hide)=>{
   if (!hide && win.isHidden()) beforeShow(win,null);
 });

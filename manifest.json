@@ -1,11 +1,11 @@
 {
   "id": "io.github.anhtrangdz.tglass",
   "name": "T-Glass",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Original giữ nền iOS và cho phép bật viền tĩnh hoặc 5 hiệu ứng trực tiếp trên khung bo tròn gốc. Chọn viền Tắt để trở về giao diện gốc. Tham khảo Mineland của Huy Nguyễn (34306).",
+  "description": "Sửa lỗi Original hiện thêm viên đen giữa trình phát nhạc nhỏ và lớn. Giữ nền iOS và viền của khung ngoài. Tắt viền để trở về giao diện gốc. Tham khảo Mineland của Huy Nguyễn (34306).",
   "prefs": [
     {
       "kind": "choice", "key": "mode", "title": "Nền Island",

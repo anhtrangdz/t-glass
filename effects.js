@@ -160,7 +160,7 @@ function runFallback() {
   });
 }
 
-// Original borrows only a border on a layer that iOS already rounds.
+// Original borrows a border on a layer that iOS already rounds.
 // Keep the original CGColor alive as a UIColor through layer replacement.
 function restoreRim(rec) {
   removeEdge(rec);
@@ -194,7 +194,7 @@ function renderBorder(rec, pause) {
   }
   let layer;
   if (rec.originalRim) {
-    layer=hidden || edge.style==="Tắt" ? null : nativeRimLayer(rec);
+    layer=rec.covered || hidden || edge.style==="Tắt" ? null : nativeRimLayer(rec);
     if (rec.systemRim && !same(rec.systemRim.layer,layer)) restoreRim(rec);
     if (!layer) return;
     if (!rec.systemRim) {
@@ -251,6 +251,15 @@ function renderBorder(rec, pause) {
 }
 
 function paintEdges() {
+  const previous=busy;
+  busy=true;
+  try {
+    if (mode==="Original") syncOriginal();
+    paintCurrentEdges();
+  } finally { busy=previous; }
+}
+
+function paintCurrentEdges() {
   let pause = !!drag && drag.generation === generation;
   if (!pause && !["Tắt", "Tĩnh"].includes(edge.style)) {
     try {

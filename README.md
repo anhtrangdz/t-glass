@@ -1,8 +1,14 @@
-# T-Glass 0.7.0 cho jinsb
+# T-Glass 0.7.1 cho jinsb
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.7.0. Chưa kiểm thử trên SE 3 thật.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.7.1. Chưa kiểm thử trên SE 3 thật.
+
+## Sửa lỗi hai Island trong Original ở 0.7.1
+
+Khi bật viền, bản 0.7.0 có thể vẽ cả viền của viên nhỏ nằm giữa trình phát nhạc. Bản 0.7.1 so vị trí các khung trong cùng hệ tọa độ. Nếu viên nhỏ nằm lọt giữa khung rộng hơn hoặc sát cạnh trên của trình phát mở rộng, T-Glass tạm bỏ viền phụ và xử lý nền tối trùng ở đó. Khung ngoài vẫn dùng nền, cử chỉ và chuyển động của iOS. Hai hoạt động nằm cạnh nhau vẫn có viền riêng.
+
+Để kiểm tra, chọn **Original → Viền tĩnh** hoặc **RGB**, phát nhạc rồi về màn hình chính. Kiểm tra trình phát nhỏ, nhấn giữ để mở rộng, sau đó thu lại. Khi trình phát biến mất, viên nhỏ phải hiện lại. Nếu iOS vẽ viên đen trong ảnh chụp chuyển cảnh hoặc dùng cấu trúc khác, gói có thể chưa nhận diện được.
 
 ## Original có viền trong 0.7.0
 
@@ -69,7 +75,7 @@ Nếu còn chớp đen, bật **Ghi log chẩn đoán**, thực hiện lại hai
 | Trong log | Ý nghĩa |
 | --- | --- |
 | `native=1` | Một khung dùng màu nền trực tiếp của iOS. |
-| `native=0` | Gói không chỉnh trực tiếp màu nền. Đây là trạng thái bình thường ở Original. Kiểm tra thêm `hosts` và `rims`. |
+| `native=0` | Gói không tô màu khung chính. Ở Original, xem thêm `hosts`, `rims` và `backgrounds` để kiểm tra khung và nền trùng. |
 | `rims=0 materials=0` | Không có lớp viền hay lớp vật liệu riêng. |
 | `parents` | Số nhóm nền riêng mà T-Glass đã đặt độ đục về 0. |
 | `shadows` | Số bóng đen của khung đã được tắt. |
@@ -81,7 +87,7 @@ Chọn **Original** và **Kiểu viền → Tắt** để trả lại màu, vi�
 
 ## Cập nhật
 
-Nếu đã dùng T-Glass 0.6.2, chọn **Original**, làm mới **Sources** rồi nhấn **Update** lên **0.7.0**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Bấm **Insert**, chọn **Original** và kiểu viền mong muốn. Giữ jinsb chạy nền.
+Nếu đang dùng 0.7.0, chọn **Original** và **Kiểu viền → Tắt** để gỡ viền cũ. Làm mới **Sources** rồi nhấn **Update** lên **0.7.1**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Bấm **Insert**, chọn **Original** và kiểu viền mong muốn. Giữ jinsb chạy nền.
 
 Để cài mới, vào **Sources → +**, dán liên kết sau rồi chọn **T-Glass**.
 

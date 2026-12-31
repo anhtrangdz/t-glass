@@ -2467,3 +2467,154 @@ test('Original restores a replaced layer and repairs a static border color witho
   assert.equal(layer.stroke,1);
   assert.equal(f.created,0);
 });
+
+function musicHost(f, width, height) {
+  const player=new View(f.host.type,[new View(f.content.type,[new View('MRUArtworkView')])]);
+  player.corner=height>64 ? 32 : 18;
+  player.box=[0,0,width,height];
+  player.fill=black;
+  player.position=[(375-width)/2,0,width,height];
+  return player;
+}
+
+for (const [size,w,h] of [['compact',216,36],['expanded',345,164]]) {
+  test('Original keeps a single '+size+' music rim and restores the idle Island on collapse',()=>{
+    const f=fixture('Original',{rounded:true,prefs:{rim:'RGB',line:2}});
+    f.host.position=[126.5,0,122,36];
+    f.host.paintLog=[];
+    const player=musicHost(f,w,h);
+    f.win.insertSubview_atIndex_(player,2);
+    setActivity(f,true);
+    assert.equal(f.host.borderWidth(),0);
+    assert.equal(animation(f.host),undefined);
+    assert.equal(f.host.fill,clear);
+    assert.equal(f.host.opaque,false);
+    assert.equal(f.host.hidden,false);
+    assert.equal(f.content.hidden,false);
+    assert.equal(player.fill,black);
+    assert.equal(player.borderWidth(),2);
+    assert.ok(animation(player));
+    drain(f);
+    assert.equal(f.host.borderWidth(),0);
+    f.tick(20);
+    assert.deepEqual(f.host.paintLog,[clear]);
+    player.removeFromSuperview();
+    setActivity(f,false);
+    assert.equal(f.host.fill,black);
+    assert.equal(f.host.opaque,true);
+    assert.ok(animation(f.host));
+    assert.equal(player.borderWidth(),0);
+    drain(f);
+    assert.equal(f.created,0);
+  });
+  test('Original removes only a redundant black plate inside the '+size+' player',()=>{
+    const f=fixture('Original',{rounded:true,prefs:{rim:'Tĩnh'}});
+    f.host.box=[0,0,w,h];
+    f.host.position=[(375-w)/2,0,w,h];
+    const plate=new View('UIView');
+    plate.position=[126.5,(h-36)/2,122,36];
+    plate.interactive=false; plate.fill=black;
+    f.win.insertSubview_atIndex_(plate,0);
+    const control=new View('UIView');
+    control.position=plate.position;control.fill=black;
+    f.host.insertSubview_atIndex_(control,0);
+    setActivity(f,true);
+    assert.equal(plate.hidden,true);
+    assert.equal(f.host.fill,black);
+    assert.equal(control.hidden,false);
+    assert.equal(f.host.width,1);
+    assert.equal(f.created,0);
+    drain(f);
+    plate.insertSubview_atIndex_(new View('UIImageView'),0);
+    f.tick(1);
+    assert.equal(plate.hidden,false);
+  });
+}
+
+test('Original handles separate aperture windows, split activities and repeated layouts',()=>{
+  const f=fixture('Original',{rounded:true,prefs:{rim:'RGB'}});
+  f.host.position=[126.5,0,122,36];
+  const player=musicHost(f,216,36);
+  const win=new View(f.win.type,[player]);
+  f.windows.push(win);
+  const show=f.hooks.get(win.type+':setHidden:');
+  show(win,()=>{},false);
+  assert.equal(f.host.borderWidth(),0);
+  drain(f);
+  const scans=win.scans;
+  const layout=f.hooks.get(player.type+':layoutSubviews');
+  for (let i=0;i<120;i++) layout(player,()=>{});
+  assert.equal(win.scans,scans);
+  assert.equal(f.queue.length,1);
+  show(win,()=>{win.hidden=true;},true);
+  assert.equal(f.host.borderWidth(),1);
+  assert.equal(f.host.fill,black);
+  player.position=[152,0,216,36];
+  f.host.position=[10,0,122,36];
+  show(win,()=>{win.hidden=false;},false);
+  drain(f);
+  assert.equal(f.host.borderWidth(),1);
+  assert.equal(player.borderWidth(),1);
+  assert.equal(f.host.fill,black);
+});
+
+test('Original keeps the outer background and restores inner layers on resize and disable',()=>{
+  const f=fixture('Original',{rounded:true,prefs:{rim:'RGB'}});
+  const {host,content,gain}=f;
+  gain.position=content.position=[126.5,0,122,36];
+  content.fill=black;
+  host.position=[79.5,0,216,36];
+  host.box=[0,0,216,36];
+  const systemAnimation=host.animations.bounds={};
+  setActivity(f,true);
+  assert.equal(gain.hidden,true);
+  assert.equal(content.fill,clear);
+  assert.equal(content.hidden,false);
+  assert.equal(host.fill,black);
+  drain(f);
+  host.box=[0,0,122,36];host.position=content.position;
+  const layout=f.hooks.get(host.type+':layoutSubviews');
+  layout(host,()=>{});
+  assert.equal(content.fill,black);
+  assert.equal(gain.hidden,false);
+  drain(f);
+  host.position=[15,0,345,164];host.box=[0,0,345,164];
+  layout(host,()=>{});
+  assert.equal(content.fill,clear);
+  assert.equal(gain.hidden,true);
+  assert.equal(host.animations.bounds,systemAnimation);
+  select(f,'Tắt');drain(f);
+  assert.equal(content.fill,black);
+  assert.equal(content.opaque,true);
+  assert.equal(gain.hidden,false);
+  assert.equal(host.width,0);
+  assert.equal(f.created,0);
+});
+
+test('Original measures window offsets and ignores invisible players and previously hidden plates',()=>{
+  const f=fixture('Original',{rounded:true,prefs:{rim:'Tĩnh'}});
+  f.host.position=[126.5,0,122,36];
+  const player=musicHost(f,216,36);
+  player.position=[0,0,216,36];
+  const win=new View(f.win.type,[player]);
+  win.convertRect_toWindow_=([x,y,w,h],other)=>{
+    assert.equal(other,f.win);
+    return [x+79.5,y,w,h];
+  };
+  const plate=new View('UIView');
+  plate.position=f.host.position;plate.interactive=false;plate.fill=black;plate.hidden=true;
+  f.win.insertSubview_atIndex_(plate,0);
+  win.alpha=()=>0;
+  f.windows.push(win);
+  setActivity(f,true);drain(f);
+  assert.equal(f.host.width,1);
+  assert.equal(f.host.fill,black);
+  win.alpha=()=>1;
+  f.tick(1);
+  assert.equal(f.host.width,0);
+  assert.equal(f.host.fill,clear);
+  assert.equal(player.width,1);
+  f.toggle(false);
+  assert.equal(f.host.fill,black);
+  assert.equal(plate.hidden,true);
+});
