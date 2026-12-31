@@ -887,6 +887,12 @@ test('low power and screen-off stop motion but retain border color', () => {
   backlight.screenIsOn = () => true;
   f.timers.get(4)();
   assert.equal(animation(surface).key, 'borderColor');
+  power.thermalState=()=>2;
+  f.timers.get(4)();
+  assert.equal(animation(surface),undefined);
+  power.thermalState=()=>1;
+  f.timers.get(4)();
+  assert.equal(animation(surface).key,'borderColor');
   assert.equal(f.win.scans, scans);
 });
 

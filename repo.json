@@ -4,24 +4,24 @@
     {
       "id": "io.github.anhtrangdz.tglass",
       "name": "T-Glass",
-      "version": "0.7.2",
+      "version": "0.7.3",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Phục hồi nền và viền khi Island thay khung hoặc màn hình bật lại. Giảm việc tìm cửa sổ khi ổn định, bỏ qua lớp T-Pet. Tham khảo Mineland của Huy Nguyễn (34306).",
-      "file": "packages/io.github.anhtrangdz.tglass-0.7.2.json",
-      "sha256": "f731c3de874ff1e0acc0cf8b9328531f5b3a51353e5f4915aa886f18f3b31726"
+      "description": "Giảm việc tìm cửa sổ khi chuyển ứng dụng, tạm dừng hoạt ảnh viền khi iOS báo máy nóng. Tham khảo Mineland của Huy Nguyễn (34306).",
+      "file": "packages/io.github.anhtrangdz.tglass-0.7.3.json",
+      "sha256": "df08cd0cdae726277994b35fc584f6d3451f1eaf1ea7112d87f5e6207c9d614e"
     },
     {
       "id": "io.github.anhtrangdz.tpet",
       "name": "T-Pet",
-      "version": "0.3.1",
+      "version": "0.3.2",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Giảm bộ nhớ ảnh khi dùng chế độ Tĩnh hoặc nguồn điện thấp. Tự nối lại khi Island đổi cửa sổ. Giữ 8 pet, 5 cảnh Goku và vị trí X/Y/Z. Sprite Goku của que- / qsab101.",
-      "file": "packages/io.github.anhtrangdz.tpet-0.3.1.json",
-      "sha256": "5d8faf841eff867671dc161eb11480bb0cfbade0f010b4f679985655b18bf5e1"
+      "description": "Theo dõi kích thước Island theo sự kiện, giảm kiểm tra định kỳ và cho pet đứng yên khi iOS báo máy nóng. Giữ 8 pet và 5 cảnh Goku. Sprite Goku của que- / qsab101.",
+      "file": "packages/io.github.anhtrangdz.tpet-0.3.2.json",
+      "sha256": "cc50898114e0034a9f896f899f8beca1236776d04e71d06fb5138dba2596d73c"
     }
   ]
 }

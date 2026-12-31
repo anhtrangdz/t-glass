@@ -146,7 +146,7 @@ function fixture({prefs={},native=true,empty=false,fail=false}={}){
     UIWindow:{alloc:()=>f.overlay=new View('UIWindow')},
     UIViewController:{alloc:()=>({init:()=>({view:()=>new View('UIView')})})},
     SBBacklightController:kit({sharedInstance:()=>kit({screenIsOn:()=>f.screen})}),
-    NSProcessInfo:kit({processInfo:()=>kit({isLowPowerModeEnabled:()=>f.low})}),
+    NSProcessInfo:kit({processInfo:()=>kit({isLowPowerModeEnabled:()=>f.low,thermalState:()=>f.thermal||0})}),
     NSData:{alloc:()=>({initWithBase64EncodedString_options_(data){f.decodes++;return fail?null:data}})},
     UIImage:{imageWithData_:data=>sheets.find(a=>a.png===data)?.name ||
       sheets.find(a=>a.still===data)?.name+' static'},
@@ -157,7 +157,7 @@ function fixture({prefs={},native=true,empty=false,fail=false}={}){
   runInNewContext(pkg.script,{device:{width:375,height:667,scale:2},Date:{now:()=>f.time},cls:name=>classes[name],
     views:name=>{assert.equal(name,WIN);f.scans++;return f.windows},pref:k=>f.prefs[k],log:s=>f.logs.push(s),
     onPrefs:fn=>f.change=fn,onSwitch:fn=>f.toggle=fn,whenGone:(v,s,n)=>f.undo=[v,s,n],
-    after:(t,cb)=>f.queue.push(cb),every:(t,cb)=>{f.tick=(ms=250)=>{f.time+=ms;cb()}},
+    after:(t,cb)=>f.queue.push(cb),every:(t,cb)=>{f.interval=t;f.tick=(ms=250)=>{f.time+=ms;cb()}},
     hook:(name,sel,fn)=>f.hooks[name+sel]=fn});
   f.root=()=>f.windows.flatMap(w=>w.children).find(v=>v.id===0x54504554);
   f.sheet=()=>f.root().children[0];
@@ -346,6 +346,17 @@ test('sleep releases the decoded texture, quick transfers keep it and wake reloa
   f.screen=true;f.tick(1000);assert.equal(f.decodes,2);assert.ok(f.animation());
   f.prefs.motion='Tĩnh';f.change();assert.equal(f.sheet().image,'Truy đuổi static');
   for(let j=0;j<80;j++)f.tick();assert.equal(f.decodes,3);
+});
+test('idle heartbeat and coalesced resize preserve the native animation and respond to thermal pressure',()=>{
+  const f=fixture({prefs:{economy:false}});
+  assert.equal(f.interval,1);
+  const anim=f.animation(),resize=f.hooks[HOST+'setBounds:'];
+  for(let i=0;i<120;i++)resize(f.host,()=>{f.host.frame[3]=42});
+  assert.equal(f.queue.length,1);f.queue.shift()();
+  assert.equal(f.root().frame[1],50);assert.equal(f.scans,1);assert.equal(f.animation(),anim);
+  f.thermal=2;f.tick(1000);assert.equal(f.sheet().image,'Momo static');
+  f.thermal=3;f.tick(1000);assert.equal(f.decodes,2);
+  f.thermal=1;f.tick(1000);assert.equal(f.sheet().image,'Momo');assert.ok(f.animation());
 });
 test('stable window, missed structural timer, replacement and stale callback after switch',()=>{
   const f=fixture();

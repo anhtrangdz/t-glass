@@ -928,7 +928,7 @@ function islandEnabled() {
 }
 
 function active() {
-  return !busy && islandEnabled();
+  return !busy && !sleeping && islandEnabled();
 }
 
 // A window that vanished from discovery can still be onscreen. Do not put
@@ -1257,7 +1257,7 @@ function handoff(win, reason, sender = null) {
       reason === "visible" || reason === "plate") {
     busy = true;
     try {
-      const targets = arriving ? windows.concat([arriving]) : windows;
+      const targets = arriving && !windows.some(w=>same(w,arriving)) ? windows.concat([arriving]) : windows;
       const incoming = [], parts = [];
       for (const w of targets) {
         const result = inspect(w, false, false, true, sender);
@@ -1566,7 +1566,7 @@ every(1, () => {
   else if (!followsLayout && ticks % 2 === 0) refresh();
   else {
     try {
-      if (!attached() && now>=emptyUntil) {
+      if (now>=emptyUntil && !attached()) {
         refresh(true);
         if(emptyUntil)emptyUntil=now+3000;
         return;

@@ -1,4 +1,6 @@
-# T-Pet 0.3.1
+# T-Pet 0.3.2
+
+Bản 0.3.2 cập nhật vị trí theo sự kiện đổi kích thước của Island. Khi đăng ký được sự kiện, gói giảm kiểm tra định kỳ từ bốn lần xuống một lần mỗi giây. Pet chuyển sang ảnh tĩnh khi iOS báo nhiệt độ nghiêm trọng hoặc tới hạn, kể cả khi đã tắt tùy chọn tiết kiệm pin.
 
 Bản 0.3.1 dùng riêng một khung hình nhỏ ở chế độ Tĩnh và khi tiết kiệm pin được kích hoạt. Khi pet ẩn liên tục khoảng 6 giây, gói bỏ ảnh khỏi khung hiển thị để hệ thống có thể thu hồi bộ nhớ. Lúc hiện lại, gói chỉ nạp ảnh đang chọn. Nếu hệ thống gỡ một hoạt ảnh, T-Pet thử lại bằng Core Animation.
 
@@ -6,12 +8,12 @@ Khi còn nhận được sự kiện và Island vẫn gắn đúng chỗ, gói t
 
 Bản 0.3.0 thêm điều khiển vị trí cho tất cả nhân vật, giữ Goku ở dạng tóc bạc sau khi thức tỉnh và giảm kích thước ảnh Truy đuổi, Bộc phát khí từ 2880 × 2460 xuống 1920 × 1650 pixel. Cả hai cảnh vẫn có 120 khung hình. Trình đóng gói kiểm tra [giới hạn tải 2 MiB của jinsb](https://github.com/34306/jinsb/blob/4f10e29bcc2f01d9b9ec2c1f642d7ed1fdfc5758/jinsb/Sources.m#L9).
 
-T-Pet thêm 5 cảnh Goku vào bộ 8 nhân vật pixel. Gói chạy độc lập, có thể dùng cùng T-Glass 0.7.2 và dựa trên [giao diện JavaScript của jinsb](https://github.com/34306/jinsb/blob/main/source_template/README.md) của Huy Nguyễn (34306). Sprite Goku Ultra Instinct do **que- / qsab101 (DeviantArt)** thực hiện, theo ghi công trên bộ hình người dùng cung cấp.
+T-Pet thêm 5 cảnh Goku vào bộ 8 nhân vật pixel. Gói chạy độc lập, có thể dùng cùng T-Glass 0.7.3 và dựa trên [giao diện JavaScript của jinsb](https://github.com/34306/jinsb/blob/main/source_template/README.md) của Huy Nguyễn (34306). Sprite Goku Ultra Instinct do **que- / qsab101 (DeviantArt)** thực hiện, theo ghi công trên bộ hình người dùng cung cấp.
 
 ## Cài đặt
 
 1. Bật sẵn Dynamic Island. Mở [nguồn T-Glass](https://raw.githubusercontent.com/anhtrangdz/t-glass/main/repo.json) trong Sources của jinsb và làm mới danh sách.
-2. Tìm gói **T-Pet**, kiểm tra phiên bản **0.3.1** và chọn **Update** nếu đã cài hoặc **Install** khi cài lần đầu. Bật gói và nhấn **Insert**. Nếu một phiên cũ chưa nhận gói mới, mở lại jinsb rồi nhấn **Insert**.
+2. Tìm gói **T-Pet**, kiểm tra phiên bản **0.3.2** và chọn **Update** nếu đã cài hoặc **Install** khi cài lần đầu. Bật gói và nhấn **Insert**. Nếu một phiên cũ chưa nhận gói mới, mở lại jinsb rồi nhấn **Insert**.
 3. Chọn **Nhân vật** trong T-Pet. Mặc định là Momo, cao 30 pt, ở giữa sát mép dưới. Trên SE 3 có thể giảm còn 24–28 pt để tránh hàng biểu tượng đầu tiên. T-Pet cho phép thao tác chạm đi qua nhân vật.
 4. Chọn **Êm**, **Bình thường**, **Nhanh** hoặc **Tĩnh**. Tắt T-Pet để gỡ nhân vật. Gói không đổi nền hay viền Island.
 

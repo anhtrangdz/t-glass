@@ -279,7 +279,8 @@ function paintCurrentEdges() {
   if (!pause && !["Tắt", "Tĩnh"].includes(edge.style)) {
     try {
       if (processInfo === undefined) processInfo = readUI(cls("NSProcessInfo"), "processInfo");
-      pause = !displayOn() || !!readUI(processInfo, "isLowPowerModeEnabled");
+      pause = !displayOn() || !!readUI(processInfo, "isLowPowerModeEnabled") ||
+        Number(readUI(processInfo,"thermalState"))>=2;
     } catch (_) {}
   }
   for (const rec of records) {

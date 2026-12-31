@@ -32,7 +32,7 @@ function settings(){
 let cfg=settings(), enabled=true, busy=false, ui=null, hosts=[], rediscover=true;
 let lastScan=-Infinity,lastPrefs=-Infinity,lastPower=-Infinity,screen=true,low=false;
 let backlight,processInfo,lastLog="",pending=null,frameJob=null,retryAt=0,lastRefresh=-Infinity;
-let awakening=null,extra=null,extraRetry=0;
+let awakening=null,extra=null,extraRetry=0,thermalPause=false;
 function report(msg,force=false){
   if ((cfg.debug || force) && msg!==lastLog) {log("[T-Pet] "+msg);lastLog=msg}
 }
@@ -41,6 +41,7 @@ function power(){
   if (processInfo===undefined) processInfo=optional(cls("NSProcessInfo"),"processInfo");
   screen=!!(optional(backlight,"screenIsOn")??optional(backlight,"isScreenOn")??true);
   low=!!optional(processInfo,"isLowPowerModeEnabled");
+  thermalPause=Number(optional(processInfo,"thermalState"))>=2;
 }
 function stop(){
   frameJob=null;
@@ -144,7 +145,7 @@ function fallback(a,w,h,speed,first,end,once){
   after(.1,step);
 }
 function playback(w,h,verify){
-  const a=sheets[ui.index],speed=cfg.economy&&low?0:cfg.speed;
+  const a=sheets[ui.index],speed=ui.still?0:cfg.speed;
   // Only the aura loops. Remember elapsed intro frames across geometry changes,
   // lost animations, expanded music, and screen sleep.
   let first=0,end=a.frames,once=false;
@@ -305,7 +306,7 @@ function draw(t,verify){
   }
   const frame=[shift(px,left,bw-width,cfg.x),shift(py,top,bh-height,cfg.y),width,height];
   if(!ui)make();
-  const still=cfg.speed===0 || (cfg.economy && low);
+  const still=cfg.speed===0 || thermalPause || (cfg.economy && low);
   if(ui.index!==cfg.index || ui.still!==still)load(cfg.index,still);
   if(!same(ui.root.superview(),win)){
     hide();
@@ -369,10 +370,14 @@ function refresh(force=false){
 }
 // Do not hook T-Glass's layout/visibility methods. Only structural changes
 // need a new tree walk. Normal sampling reads existing hosts, never the player.
-function changed(){
+function changed(structural=true){
+  if (structural)rediscover=true;
   if(!enabled || busy || pending)return;
   const ticket=pending={at:Date.now()};
-  after(.025,()=>{if(pending!==ticket)return;pending=null;rediscover=true;refresh()});
+  after(structural ? .025 : .08,()=>{
+    if(pending!==ticket)return;
+    pending=null;refresh();
+  });
 }
 let followsStructure=true;
 for(const [name,sel] of [[HOST,"didMoveToSuperview"],[WINDOW,"didAddSubview:"],[WINDOW,"willRemoveSubview:"]]){
@@ -389,5 +394,15 @@ onSwitch(on=>{
   if(!enabled){hosts=[];awakening=null;release();return}
   rediscover=true;refresh(true);
 });
-every(.25,()=>refresh());
+// Geometry notifications keep the pet aligned during a resize. Core Animation
+// advances its own frames. A healthy idle scene only needs a one-second check.
+let followsSize=false;
+try {
+  if(cls(HOST)) followsSize=hook(HOST,"setBounds:",(view,orig)=>{
+    const result=orig();
+    if(enabled && screen && !busy)changed(false);
+    return result;
+  })!==false;
+} catch(_){}
+every(followsSize?1:.25,()=>refresh());
 refresh(true);
