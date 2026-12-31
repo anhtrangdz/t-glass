@@ -480,6 +480,16 @@ const waveName = /(?:Waveform|Equalizer|AudioVisualizer)View$/i;
 const protectedContent = /Label|Text|Button|Control$|ImageView|Artwork|Privacy|Camera|Microphone|Glyph|Snapshot|IconView|Slider|Transport/i;
 const materialPart = /^(?:MTMaterialView|MTBackdropView|_UIBackdropView|UIVisualEffectView|_UIVisualEffect(?:Backdrop|Content|Subview|Filter|Tint|Host)View|_UIVisualEffectSubview)$/;
 
+function rememberParent(view,alpha) {
+  let record = findRecord(view,"parent");
+  if (!record) {
+    record = {view,kind:"parent",alpha};
+    records.push(record);
+  }
+  record.live = true;
+  return record;
+}
+
 // A dedicated system background can stay alive and change its own children
 // during a handoff. Muting this group also covers new material sublayers.
 // Never change alpha on the actual container or its player.
@@ -489,16 +499,11 @@ function muteParent(view) {
       hideDecoration(view);
       return;
     }
-    let rec = findRecord(view, "parent");
     const current = view.alpha();
     if (!Number.isFinite(current) || current < 0 || current > 1) return;
     // The model can already read zero while the compositor is still fading
     // from black. Track even a parent which was transparent on arrival.
-    if (!rec) {
-      rec = { view, kind: "parent", alpha: current };
-      records.push(rec);
-    }
-    rec.live = true;
+    const rec = rememberParent(view,current);
     if (current > 0) {
       rec.alpha = current;
       view.setAlpha_(0);
@@ -511,7 +516,17 @@ function muteParent(view) {
 function finishParentFade(view) {
   try {
     const layer = view.layer();
-    if (layer.animationForKey_("opacity")) layer.removeAnimationForKey_("opacity");
+    const direct = layer.animationForKey_("opacity");
+    if (direct && !readUI(direct,"animations") &&
+        (!readUI(direct,"keyPath") || readUI(direct,"keyPath")==="opacity"))
+      layer.removeAnimationForKey_("opacity");
+    const keys = readUI(layer,"animationKeys");
+    if (Array.isArray(keys)) for (const key of keys.slice(0,16)) {
+      if (key === "opacity") continue;
+      const anim = layer.animationForKey_(key);
+      if (readUI(anim,"keyPath")==="opacity" && !readUI(anim,"animations"))
+        layer.removeAnimationForKey_(key);
+    }
   } catch (_) { /* an unavailable animation getter is not a reason to hide a view */ }
 }
 
@@ -1290,13 +1305,13 @@ function layoutChanged(view) {
       // UIKit drives the intermediate sizes. Coalesce geometry reads and
       // border writes instead of doing them on every frame of a gesture.
       if (!queued) paintEdges();
-    } else if (queued && islandWindow(view)) {
+    } else if (islandWindow(view)) {
       // A layer-only repaint does not go through setBackgroundColor:.
       // Repair the host on this layout without walking the player tree.
       busy = true;
       try {
         updateNative(ring);
-        if (switching || fading) {
+        if (queued && (switching || fading)) {
           repairUnderlay(ring.win,view);
           clearHostShadow(view);
         }
@@ -1391,6 +1406,35 @@ function beforeShow(win, sender) {
   try { applyBackgrounds(inspect(win,false,false,true,sender)); }
   finally { busy=false; }
 }
+
+// A controller can replace its backdrop without replacing its window or
+// changing containsAnyContent. Resolve the current group on both sides of
+// the transition. Only visit an explicitly identified decorative branch.
+function prepareController(vc) {
+  if (!vc || !active() || mode==="Original") return;
+  const view = readUI(vc,"viewIfLoaded");
+  const win = islandWindow(view);
+  if (!win) return;
+  busy = true;
+  try {
+    const group = controllerBackdrop(vc);
+    if (group && group.isDescendantOfView_(win)) {
+      const type = nameOf(group);
+      if ((type==="UIView" || type==="SBFTouchPassThroughView" ||
+           namedDecor.test(type) || materialPart.test(type)) && stillBackground(group)) {
+        muteParent(group);
+        const record = findRecord(group,"parent");
+        if (record) record.controllerParent = true;
+      }
+    }
+    if (nameOf(view)===CONTAINER || nameOf(view)===CONTENT) clearBackdrop(view);
+    for (const fill of cachedFills) {
+      if (same(fill,view)) continue;
+      const type = nameOf(fill);
+      if ((type===CONTENT || type===CONTAINER) && same(islandWindow(fill),win)) clearBackdrop(fill);
+    }
+  } finally { busy = false; }
+}
 watch(WINDOW, "setHidden:", (win, hide) => {
   if (!hide && nameOf(win) === WINDOW) handoff(win, "visible");
   else if (hide && mode==="Original" && nameOf(win)===WINDOW) paintEdges();
@@ -1402,10 +1446,12 @@ for (const selector of ["viewWillAppear:", "viewDidAppear:"]) {
     handoff(islandWindow(readUI(controller, "viewIfLoaded")), "appear", controller);
   }, selector==="viewWillAppear:" ? vc=>beforeShow(islandWindow(readUI(vc,"viewIfLoaded")),vc) : null);
 }
+watch("SBSystemApertureViewController","viewWillDisappear:",prepareController,prepareController);
 try {
   const controller = "SBSystemApertureController";
   if (cls(controller)) hook(controller, "systemApertureViewController:containsAnyContent:",
     (self, orig, vc, hasContent) => {
+      try { prepareController(vc); } catch (_) { rediscover=true; }
       const result = orig();
       const changed = activity !== !!hasContent;
       activity = !!hasContent;
@@ -1415,8 +1461,8 @@ try {
         catch (_) { layoutChanged(null); }
       } else if (active()) {
         // A repeated containsAnyContent value can still accompany a repaint.
-        // Keep the queued discovery and repair only already-known surfaces.
-        try { repairKnown(); } catch (_) { rediscover=true; }
+        // Resolve the replacement group even if a discovery is already queued.
+        try { prepareController(vc); repairKnown(); } catch (_) { rediscover=true; }
       }
       return result;
     });
@@ -1424,6 +1470,32 @@ try {
 // Observe only Island-specific types. A newly inserted leaf or an initially
 // hidden one may not yet be in records when iOS requests it be shown.
 for (const type of backdropTypes) {
+  try {
+    if (cls(type)) hook(type,"setAlpha:",(view,orig,alpha)=>{
+      if (!active() || mode==="Original" || !Number.isFinite(alpha) || alpha<0 || alpha>1)
+        return orig();
+      if (alpha===0) {
+        const previous = findRecord(view,"parent");
+        if (previous?.live) previous.alpha=0;
+        return orig();
+      }
+      let suppress = false;
+      try {
+        if (nameOf(view)===type && islandWindow(view) && stillBackground(view)) {
+          rememberParent(view,alpha).alpha=alpha;
+          suppress=true;
+        }
+      } catch (_) { rediscover=true; }
+      if (!suppress) return orig();
+      busy = true;
+      try {
+        const value = orig(0);
+        if (view.alpha()>0) view.setAlpha_(0);
+        finishParentFade(view);
+        return value;
+      } finally { busy=false; }
+    });
+  } catch (_) { /* optional class on this build */ }
   // A gain map can be reused without another window or visibility event.
   // Keep the native view attached so its geometry and undo state survive.
   if (/GainMapView$/.test(type)) watch(type,"setFrame:",view=>{

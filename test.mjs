@@ -2001,6 +2001,75 @@ function controllerBackground(f, alpha=1) {
   return {bg,vc};
 }
 
+test('a repeated activity can replace the backdrop during the original callback',()=>{
+  for (const mode of ['Transparent','Glass Lite','Liquid Glass']) {
+    const f=fixture(mode,{rounded:true});
+    const {bg,vc}=controllerBackground(f);
+    setActivity(f,true,()=>{},vc);
+    const next=withAlpha(new View('UIView',[new View('MTMaterialView')]));
+    const scans=f.win.scans;
+    bg.opacity=1;
+    f.content.fill=black;
+    let before;
+    const result=setActivity(f,true,()=>{
+      before=[bg.alpha(),f.content.fill];
+      f.win.insertSubview_atIndex_(next,0);
+      vc._containerBackgroundParent=()=>next;
+      return 19;
+    },vc);
+    assert.deepEqual(before,[0,clear]);
+    assert.equal(result,19);
+    assert.equal(next.alpha(),0);
+    assert.equal(f.win.scans,scans);
+  }
+});
+
+test('outgoing Island suppresses generated opacity transitions while preserving geometry and controls',()=>{
+  const f=fixture('Transparent',{rounded:true});
+  const {bg,vc}=controllerBackground(f);
+  bg.animationKeys=()=>Object.keys(bg.animations);
+  const pos=new View('CABasicAnimation');
+  pos.keyPath=()=>'position';
+  const fade=new View('CABasicAnimation');
+  fade.keyPath=()=>'opacity';
+  const leave=f.hooks.get(vc.type+':viewWillDisappear:');
+  bg.animations={position:pos,transition17:fade};
+  let before;
+  assert.equal(leave(vc,()=>{
+    before=[bg.alpha(),bg.animations.transition17];
+    bg.opacity=0.9;
+    bg.animations.transition18=fade;
+    return 14;
+  }),14);
+  assert.deepEqual(before,[0,undefined]);
+  assert.equal(bg.alpha(),0);
+  assert.deepEqual(bg.animations,{position:pos});
+  const mixed=withAlpha(new View('UIView',[new View('UIButton')]));
+  f.win.insertSubview_atIndex_(mixed,0);
+  vc._containerBackgroundParent=()=>mixed;
+  leave(vc,()=>{});
+  assert.equal(mixed.alpha(),1);
+});
+
+test('a late native opacity write stays clear without waiting for a layout or timer',()=>{
+  const f=fixture('Transparent',{rounded:true});
+  const view=withAlpha(new View('_SBSystemApertureBackgroundView',[new View('MTMaterialView')]));
+  f.win.insertSubview_atIndex_(view,0);
+  const write=f.hooks.get(view.type+':setAlpha:');
+  const scans=f.win.scans;
+  let received;
+  assert.equal(write(view,value=>{received=value;view.opacity=0.8;return 13;},0.8),13);
+  assert.equal(received,0);
+  assert.equal(view.opacity,0);
+  assert.equal(f.win.scans,scans);
+  f.toggle(false);
+  assert.equal(view.opacity,0.8);
+  const original=fixture('Original',{prefs:{rim:'RGB'}});
+  original.win.insertSubview_atIndex_(view,0);
+  original.hooks.get(view.type+':setAlpha:')(view,()=>{view.opacity=0.55;},0.55);
+  assert.equal(view.opacity,0.55);
+});
+
 test('a zero-alpha background may still have a visible opacity animation on first appearance',()=>{
   const f=fixture('Transparent',{rounded:true,prefs:{rim:'Tắt'}});
   const {bg,vc}=controllerBackground(f,0);

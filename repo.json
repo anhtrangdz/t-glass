@@ -4,13 +4,13 @@
     {
       "id": "io.github.anhtrangdz.tglass",
       "name": "T-Glass",
-      "version": "0.7.3",
+      "version": "0.8.0",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Giảm việc tìm cửa sổ khi chuyển ứng dụng, tạm dừng hoạt ảnh viền khi iOS báo máy nóng. Tham khảo Mineland của Huy Nguyễn (34306).",
-      "file": "packages/io.github.anhtrangdz.tglass-0.7.3.json",
-      "sha256": "df08cd0cdae726277994b35fc584f6d3451f1eaf1ea7112d87f5e6207c9d614e"
+      "description": "Xử lý nền gốc khi Island đổi hoạt động, sắp ẩn hoặc đổi kích thước. Chặn hiệu ứng làm tối trở lại trên các lớp nền đã nhận diện. Tham khảo Mineland của Huy Nguyễn (34306).",
+      "file": "packages/io.github.anhtrangdz.tglass-0.8.0.json",
+      "sha256": "e0f80aa7e4200c5363ab143a12dc3bf08e4c1719a7ba9890215cec55b21b3874"
     },
     {
       "id": "io.github.anhtrangdz.tpet",
