@@ -1,10 +1,12 @@
-# T-Glass 0.8.0 cho jinsb
+# T-Glass 0.8.1 cho jinsb
 
 Nguồn này cũng có **[T-Pet 0.3.2](pet/README.md)** với 8 nhân vật cũ và 5 hiệu ứng Goku. Làm mới **Sources** rồi cập nhật từng gói đang dùng.
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.8.0. Chưa kiểm thử trên SE 3 thật.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.8.1. Chưa kiểm thử trên SE 3 thật.
+
+Ở bản 0.8.1, khi cửa sổ Island nhận lần chạm đầu hoặc kết thúc cử chỉ, gói chuẩn bị nền và gắn lại kính nếu cần ngay trong lượt xử lý đó. Gói bỏ qua lệnh tô đen, tăng độ đục và hiện lại các nền đã nhận diện khi ba chế độ kính đang bật. Khi bật chẩn đoán, dòng `[T-Glass] touch phase=` cho biết số khung và nhóm nền trước và sau sự kiện, cùng việc gắn lại lớp trang trí. Để đối chiếu trên máy, chọn Liquid Glass, để yên ba giây rồi chạm, sau đó chạm tiếp ngay.
 
 Ở ba chế độ kính, bản 0.8.0 kiểm tra nền trực tiếp khi Island chuyển hoạt động hoặc sắp biến mất. Nếu iOS thay nhóm nền trong cùng một cửa sổ, gói xử lý nhóm mới ngay cả khi trạng thái có nội dung vẫn như cũ. Gói chặn yêu cầu tăng độ đục trên các lớp nền đã xác định và xử lý hiệu ứng đổi độ đục có tên do hệ thống sinh ra. Chế độ Original tiếp tục dùng nền hệ thống.
 
@@ -101,7 +103,7 @@ Chọn **Original** và **Kiểu viền → Tắt** để trả lại màu, vi�
 
 ## Cập nhật
 
-Làm mới **Sources** rồi nhấn **Update** lên **0.8.0**. Nếu phiên đang chạy vẫn giữ bản cũ, đóng và mở lại jinsb một lần để nạp mã mới. Bấm **Insert** và chọn kiểu viền mong muốn. Giữ jinsb chạy nền.
+Làm mới **Sources** rồi nhấn **Update** lên **0.8.1**. Nếu phiên đang chạy vẫn giữ bản cũ, đóng và mở lại jinsb một lần để nạp mã mới. Bấm **Insert** và chọn kiểu viền mong muốn. Giữ jinsb chạy nền.
 
 Để cài mới, vào **Sources → +**, dán liên kết sau rồi chọn **T-Glass**.
 

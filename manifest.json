@@ -1,11 +1,11 @@
 {
   "id": "io.github.anhtrangdz.tglass",
   "name": "T-Glass",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Xử lý nền gốc khi Island đổi hoạt động, sắp ẩn hoặc đổi kích thước. Chặn hiệu ứng làm tối trở lại trên các lớp nền đã nhận diện. Tham khảo Mineland của Huy Nguyễn (34306).",
+  "description": "Chuẩn bị kính ngay lần chạm đầu sau khi Island nghỉ. Chặn yêu cầu tô đen, hiện nền và tăng độ đục trên các lớp nền đã nhận diện. Tham khảo Mineland của Huy Nguyễn (34306).",
   "prefs": [
     {
       "kind": "choice", "key": "mode", "title": "Nền Island",

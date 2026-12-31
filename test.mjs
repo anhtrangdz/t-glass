@@ -1852,8 +1852,7 @@ test('Transparent with rim off changes the real Island without allocating a sing
     const setter=f.hooks.get(host.type+':setBackgroundColor:');
     const layout=f.hooks.get(host.type+':layoutSubviews');
     for(let i=0;i<40;++i) {
-      const result=setter(host,c=>{host.setBackgroundColor_(c);return 43;},black);
-      assert.equal(result,43);
+      setter(host,()=>assert.fail('dark setter reached the native host'),black);
       assert.equal(host.fill,clear);
       layout(host,()=>{host.fill=black;host.box=[0,0,122+i,36+i];});
       assert.equal(host.fill,clear);
@@ -2001,6 +2000,96 @@ function controllerBackground(f, alpha=1) {
   return {bg,vc};
 }
 
+test('first Liquid Glass tap after one, two or three idle seconds keeps glass during native dispatch',()=>{
+  for (const idle of [0,1,2,3]) {
+    const f=fixture('Liquid Glass',{rounded:true});
+    const {bg,vc}=controllerBackground(f);
+    if (idle) setActivity(f,false,()=>{},vc);
+    drain(f);
+    f.tick(idle);
+    const event=new View('UIEvent'),touch=new View('UITouch'),set=new View('NSSet');
+    event.type=()=>0;
+    event.allTouches=()=>set;
+    set.anyObject=()=>touch;
+    touch.phase=()=>0;
+    touch.window=()=>f.win;
+    const dispatch=f.hooks.get(f.win.type+':sendEvent:');
+    const originalSurface=f.host.children[0];
+    originalSurface.removeFromSuperview();
+    const opacity=f.hooks.get('_SBSystemApertureBackgroundView:setAlpha:');
+    const color=f.hooks.get(f.host.type+':setBackgroundColor:');
+    const visible=f.hooks.get(f.gain.type+':setHidden:');
+    const plate=withAlpha(new View('_SBSystemApertureBackgroundView'),0);
+    f.win.insertSubview_atIndex_(plate,0);
+    f.host.fill=black;
+    bg.opacity=1;
+    let calls=0, forbidden=0;
+    let incoming;
+    const result=dispatch(f.win,()=>{
+      calls++;
+      assert.equal(f.host.children[0],originalSurface);
+      assert.equal(f.host.fill,clear);
+      assert.equal(bg.alpha(),0);
+      // Emulate an original callback bound to its original arguments.
+      color(f.host,()=>{forbidden++;f.host.fill=black;},black);
+      visible(f.gain,()=>{forbidden++;f.gain.hidden=false;},false);
+      opacity(plate,()=>{forbidden++;plate.opacity=1;},1);
+      incoming=new View(f.host.type);
+      incoming.fill=black;
+      f.win.insertSubview_atIndex_(incoming,0);
+      return 17;
+    },event);
+    assert.equal(result,17);
+    assert.equal(calls,1);
+    assert.equal(forbidden,0);
+    assert.equal(incoming.fill,clear);
+    assert.equal(incoming.children[0].type,'UIVisualEffectView');
+    originalSurface.hidden=true;
+    dispatch(f.win,()=>{calls++;assert.equal(originalSurface.hidden,false);},event);
+    const searches=f.searches, scans=f.win.scans;
+    touch.phase=()=>1;
+    for(let i=0;i<30;i++) dispatch(f.win,()=>{calls++;},event);
+    assert.equal(f.searches,searches);
+    assert.equal(f.win.scans,scans);
+    assert.equal(calls,32);
+    touch.phase=()=>3;
+    dispatch(f.win,()=>{bg.opacity=1;},event);
+    assert.equal(bg.alpha(),0);
+    touch.phase=()=>4;
+    dispatch(f.win,()=>{bg.opacity=1;},event);
+    assert.equal(bg.alpha(),0);
+  }
+});
+
+test('a tap requesting black cannot write even transiently through an original bound to the requested color',()=>{
+  const f=fixture('Liquid Glass',{rounded:true});
+  const setColor=f.hooks.get(f.content.type+':setBackgroundColor:');
+  const writes=[];
+  const native=f.content.setBackgroundColor_.bind(f.content);
+  f.content.setBackgroundColor_=color=>setColor(f.content,()=>{writes.push(color);native(color);},color);
+  f.content.fill=black;
+  f.content.setBackgroundColor_(black);
+  f.content.setBackgroundColor_(black);
+  assert.deepEqual(writes,[clear]);
+  assert.equal(f.content.fill,clear);
+});
+
+test('Original and foreign touches pass through the aperture window without inspecting the tree',()=>{
+  for (const mode of ['Original','Liquid Glass']) {
+    const f=fixture(mode,{rounded:true,prefs:{rim:'RGB'}});
+    const event=new View('UIEvent'),touch=new View('UITouch');
+    event.type=()=>0;
+    event.allTouches=()=>[touch];
+    touch.phase=()=>0;
+    touch.window=()=>mode==='Original'?f.win:new View('UIWindow');
+    const scans=f.win.scans;
+    const result=f.hooks.get(f.win.type+':sendEvent:')(f.win,()=>{f.host.fill=black;return 22;},event);
+    assert.equal(result,22);
+    assert.equal(f.host.fill,black);
+    assert.equal(f.win.scans,scans);
+  }
+});
+
 test('a repeated activity can replace the backdrop during the original callback',()=>{
   for (const mode of ['Transparent','Glass Lite','Liquid Glass']) {
     const f=fixture(mode,{rounded:true});
@@ -2057,9 +2146,7 @@ test('a late native opacity write stays clear without waiting for a layout or ti
   f.win.insertSubview_atIndex_(view,0);
   const write=f.hooks.get(view.type+':setAlpha:');
   const scans=f.win.scans;
-  let received;
-  assert.equal(write(view,value=>{received=value;view.opacity=0.8;return 13;},0.8),13);
-  assert.equal(received,0);
+  write(view,()=>assert.fail('native opacity write ran'),0.8);
   assert.equal(view.opacity,0);
   assert.equal(f.win.scans,scans);
   f.toggle(false);
@@ -2256,7 +2343,8 @@ test('gray Island repaints are intercepted before the first frame while other co
     for (const c of [accent,...colors]) {
       let applied;
       setter(v,(arg=c)=>{applied=arg; v.fill=arg;},c);
-      assert.equal(applied,c===accent?accent:clear);
+      assert.equal(applied,c===accent?accent:undefined);
+      assert.equal(v.fill,c===accent?accent:clear);
     }
   }
   assert.equal(f.created,0);

@@ -1447,6 +1447,51 @@ for (const selector of ["viewWillAppear:", "viewDidAppear:"]) {
   }, selector==="viewWillAppear:" ? vc=>beforeShow(islandWindow(readUI(vc,"viewIfLoaded")),vc) : null);
 }
 watch("SBSystemApertureViewController","viewWillDisappear:",prepareController,prepareController);
+
+// A first tap on an idle Island can replace its visual host without a
+// player-state change. Prepare the actual receiving window on the gesture
+// boundary, including a newly attached material that is not in records yet.
+function prepareTouch(win) {
+  busy = true;
+  try {
+    const result = inspect(win,false,false,true);
+    applyBackgrounds(result);
+    let needsEdges = false;
+    for (const host of result.hosts) {
+      const record = findRecord(host.view,"glass");
+      if (!record || (!record.overlay && mode==="Liquid Glass" && !record.noGlass) ||
+          (record.overlay && !same(record.overlay.superview(),host.view))) {
+        prepareIsland(host.view,host.box,win);
+        needsEdges = true;
+      } else if (record.overlay) {
+        if (record.box.some((n,i)=>n!==host.box[i])) fitSurface(record,host.box);
+        if (!!record.overlay.isHidden() !== (edge.minimal && activity===false)) needsEdges=true;
+      }
+    }
+    if (needsEdges) paintEdges();
+    if (diagnostic) return "hosts="+result.hosts.length+" groups="+result.groups.length+" reattached="+Number(needsEdges);
+  } finally { busy = false; }
+}
+try {
+  if (cls(WINDOW)) hook(WINDOW,"sendEvent:",(win,orig,event)=>{
+    let boundary = false, phase, before;
+    if (active() && mode!=="Original") try {
+      if (nameOf(win)===WINDOW && readUI(event,"type")===0) {
+        const touches = readUI(event,"allTouches");
+        const touch = Array.isArray(touches) ? touches[0] : readUI(touches,"anyObject");
+        phase = readUI(touch,"phase");
+        boundary = (phase===0 || phase===3 || phase===4) && same(readUI(touch,"window"),win);
+        if (boundary) before=prepareTouch(win);
+      }
+    } catch (_) { rediscover=true; }
+    const result = orig();
+    if (boundary && active() && mode!=="Original") try {
+      const afterTouch=prepareTouch(win);
+      if (diagnostic) log("[T-Glass] touch phase="+phase+" "+mode+" before "+before+" after "+afterTouch);
+    } catch (_) { rediscover=true; }
+    return result;
+  });
+} catch (_) { /* other Island callbacks remain available */ }
 try {
   const controller = "SBSystemApertureController";
   if (cls(controller)) hook(controller, "systemApertureViewController:containsAnyContent:",
@@ -1489,10 +1534,8 @@ for (const type of backdropTypes) {
       if (!suppress) return orig();
       busy = true;
       try {
-        const value = orig(0);
         if (view.alpha()>0) view.setAlpha_(0);
         finishParentFade(view);
-        return value;
       } finally { busy=false; }
     });
   } catch (_) { /* optional class on this build */ }
@@ -1520,10 +1563,7 @@ for (const type of backdropTypes) {
         }
       } catch (_) {}
       if (!suppress) return orig();
-      const result = orig(true);
-      // Also support a bridge that calls the original with its initial arguments.
       try { if (!view.isHidden()) view.setHidden_(true); } catch (_) {}
-      return result;
     });
   } catch (_) {}
 }
@@ -1566,14 +1606,15 @@ for (const type of [CONTAINER, CONTENT]) {
       } catch (_) {}
       if (!suppress) return orig();
       const replacement = direct ? nativePaint(direct,view.layer()) : clear;
-      const result = orig(replacement);
+      // These UIKit setters return void. A bridge may ignore arguments to
+      // orig() and replay the incoming black before the corrective write.
+      // Issue only the desired write, and skip it if the view already matches.
       try {
         busy = true;
         if (!same(view.backgroundColor(), replacement)) view.setBackgroundColor_(replacement);
         finishBlackFade(view.layer());
       } catch (_) {}
       finally { busy = false; }
-      return result;
     });
   } catch (_) {}
 }
