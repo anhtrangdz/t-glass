@@ -1,8 +1,20 @@
-# T-Glass 0.6.1 cho jinsb
+# T-Glass 0.6.2 cho jinsb
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.6.1. Chưa kiểm thử trên SE 3 thật.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã chạy mô phỏng JavaScript trên gói 0.6.2. Chưa kiểm thử trên SE 3 thật.
+
+## Vệt xám và nền đèn pin trong 0.6.2
+
+Mình đã đối chiếu lại [Mineland 2.1](https://github.com/34306/mineland/blob/2.1/Tweak.xm), [nhánh chính của Mineland](https://github.com/34306/mineland/blob/48327850502f6d81d154f19776b60629434e5640/Tweak.xm) và [ShimaStyle](https://github.com/34306/ShimaStyle/blob/main/Tweak.x) của Huy Nguyễn. Mineland đặt độ đục của nhóm nền chung khi Island sắp hiện. ShimaStyle hỗ trợ thêm nền tùy chỉnh vào khung. Trong các tệp này mình chưa tìm thấy xử lý riêng cho nền đèn pin.
+
+| Tình huống | 0.6.1 | 0.6.2 |
+| --- | --- | --- |
+| Nền chuyển xám | Chỉ nhận diện màu đen và đen bán trong suốt | Xử lý thêm xám trung tính từ tối đến trung bình trên nền đã nhận diện |
+| Màu cũ còn hiện khi chuyển ứng dụng | Tìm hiệu ứng theo tên `backgroundColor` | Kiểm tra thêm thuộc tính mà hiệu ứng đang thay đổi. Giữ nguyên nhóm chuyển động, vị trí và kích thước |
+| Đèn pin | Chỉ xử lý nền Island chung | Nhận diện thêm lớp nền riêng theo tên lớp hoặc bộ điều khiển của đèn pin. Giữ biểu tượng, chùm sáng và nút điều khiển |
+
+**Bỏ nền đèn pin** mặc định bật. Khi kiểm tra, chọn **Transparent** và thử cả lúc đèn pin thu nhỏ lẫn mở rộng. Nếu vẫn thấy nền đen, bật **Ghi log chẩn đoán** và xem dòng có `torch=` khi đang bật đèn pin. Tên lớp và cách iOS vẽ đèn pin trên SE 3 còn cần xác nhận. Khi iOS vẽ nền và biểu tượng chung trong một ảnh hoặc khung từ tiến trình khác, gói giữ nguyên nội dung đó.
 
 ## Sửa hiện tượng chớp đen trong 0.6.1
 
@@ -23,7 +35,7 @@ Chọn **Transparent → Kiểu viền → Tắt** để giữ nguyên các thà
 
 | Chế độ | Nền | Lớp riêng |
 | --- | --- | --- |
-| **Transparent** | Xóa màu đen trực tiếp trên khung và lớp nền được nhận diện. Luôn trong suốt, kể cả khi đang lưu độ tối khác 0%. | Chỉ có viền nếu bật |
+| **Transparent** | Làm trong nền đen và xám đã nhận diện. Bỏ qua mức độ tối đã lưu. | Chỉ có viền nếu bật |
 | **Glass Lite** | Đặt độ tối trực tiếp trên nền gốc. Nếu khung tạm mất cả góc bo và mặt nạ, gói giữ nền trong cho tới khi hình dạng được khôi phục. | Chỉ có viền nếu bật |
 | **Liquid Glass** | Làm trong nền gốc, sau đó dùng vật liệu kính UIKit và mức tối đã chọn. Nếu thiếu vật liệu, gói dùng Glass Lite. | Một lớp kính kiêm viền |
 | **Original** | Hoàn tác T-Glass | Không |
@@ -51,6 +63,7 @@ Nếu còn chớp đen, bật **Ghi log chẩn đoán**, thực hiện lại hai
 | `rims=0 materials=0` | Không có lớp viền hay lớp vật liệu riêng. |
 | `parents` | Số nhóm nền riêng mà T-Glass đã đặt độ đục về 0. |
 | `shadows` | Số bóng đen của khung đã được tắt. |
+| `torch` | Số lớp có thể là nền đèn pin. Giá trị 0 nghĩa là chưa tìm được lớp phù hợp hoặc công tắc đang tắt. Số dương chưa xác nhận tất cả nền đen đã biến mất. |
 | `prefs` | Gói nhận lựa chọn từ jinsb và tìm lại Island. |
 | `sync` | Bộ hẹn giờ nhận thấy lựa chọn đã thay đổi và áp dụng lại. |
 
@@ -58,7 +71,7 @@ Chọn **Original** để trả lại màu, viền và bóng ban đầu. Nếu �
 
 ## Cập nhật
 
-Nếu đã dùng T-Glass, chọn **Original**, làm mới **Sources** rồi nhấn **Update** lên **0.6.1**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Bấm **Insert** rồi chọn **Transparent**. Giữ jinsb chạy nền.
+Nếu đã dùng T-Glass, chọn **Original**, làm mới **Sources** rồi nhấn **Update** lên **0.6.2**. Đóng hẳn và mở lại jinsb một lần để nạp script mới. Bấm **Insert** rồi chọn **Transparent**. Giữ jinsb chạy nền.
 
 Để cài mới, vào **Sources → +**, dán liên kết sau rồi chọn **T-Glass**.
 

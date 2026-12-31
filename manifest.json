@@ -1,11 +1,11 @@
 {
   "id": "io.github.anhtrangdz.tglass",
   "name": "T-Glass",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Giảm chớp đen khi mở nhạc, về màn hình chính và hiện lại Island. Xử lý nhóm nền trước khi hiện cửa sổ và lúc đổi kích thước. Giữ chuyển động iOS và 5 hiệu ứng viền. Tham khảo Mineland của Huy Nguyễn (34306).",
+  "description": "Xử lý thêm vệt xám khi chuyển ứng dụng và nền đèn pin nhận diện được trên Island. Giữ chuyển động iOS và 5 hiệu ứng viền. Tham khảo Mineland của Huy Nguyễn (34306).",
   "prefs": [
     {
       "kind": "choice", "key": "mode", "title": "Nền Island",
@@ -13,7 +13,7 @@
       "default": "Transparent"
     },
     {
-      "kind": "note", "title": "Transparent luôn trong suốt. Chọn Glass Lite để chỉnh trực tiếp màu tối trên nền gốc. Liquid Glass tận dụng vật liệu kính UIKit."
+      "kind": "note", "title": "Transparent làm trong nền nhận diện được. Glass Lite chỉnh độ tối trên nền gốc. Liquid Glass dùng vật liệu kính UIKit."
     },
     {
       "kind": "slider", "key": "tint", "title": "Độ tối kính (%)",
@@ -43,6 +43,9 @@
     },
     {
       "kind": "switch", "key": "minimal", "title": "Ẩn khi Island trống", "default": false
+    },
+    {
+      "kind": "switch", "key": "torch", "title": "Bỏ nền đèn pin", "default": true
     },
     {
       "kind": "switch", "key": "wave", "title": "Bỏ nền sóng nhạc", "default": true

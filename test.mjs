@@ -128,7 +128,8 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
     UIView: { alloc: () => ({ initWithFrame_: () => { session.created++; return new View('UIView'); } }) },
     UIColor: {
       blackColor: () => black, clearColor: () => clear,
-      colorWithCGColor_: value => value === 1 ? black : clear,
+      colorWithCGColor_: value => value === 1 ? black : value?.CGColor ? value :
+        Array.isArray(value) && value.length===2 ? classes.UIColor.colorWithWhite_alpha_(...value) : clear,
       colorWithRed_green_blue_alpha_: (...rgba) => ({ CGColor: () => rgba }),
       colorWithWhite_alpha_: (w, a) => ({
         w, a, CGColor: () => [w, a], isEqual_: other => other?.w === w && other?.a === a,
@@ -2111,4 +2112,185 @@ test('a reused group with new artwork must not be muted during a queued layout',
   assert.equal(art.hidden,false);
   drain(f);
   assert.equal(bg.alpha(),1);
+});
+
+const neutral = (s) => ({isEqual_(v){return v===this;},toString:()=>s,CGColor(){return this;}});
+test('gray Island repaints are intercepted before the first frame while other colors survive',()=>{
+  const f=fixture('Transparent',{rounded:true,prefs:{rim:'Tắt'}});
+  const colors=['UIExtendedGrayColorSpace 0.35 0.85','UIExtendedSRGBColorSpace 0.42 0.42 0.42 1',
+    'UIDisplayP3ColorSpace 0.19 0.19 0.19 0.6'].map(neutral);
+  const accent=neutral('UIExtendedSRGBColorSpace 0.22 0.1 0.06 1');
+  for (const v of [f.host,f.content]) {
+    const setter=f.hooks.get(v.type+':setBackgroundColor:');
+    for (const c of [accent,...colors]) {
+      let applied;
+      setter(v,(arg=c)=>{applied=arg; v.fill=arg;},c);
+      assert.equal(applied,c===accent?accent:clear);
+    }
+  }
+  assert.equal(f.created,0);
+  f.toggle(false);
+  assert.equal(f.content.fill,colors.at(-1));
+  assert.equal(f.host.fill,colors.at(-1));
+});
+test('a keyed gray crossfade cannot survive a clear model or cancel geometry and opacity',()=>{
+  const f=fixture('Transparent',{rounded:true,prefs:{rim:'Tắt'}});
+  const backing=new View('CALayer');
+  f.host.layer=()=>backing;
+  const gray=neutral('UIExtendedGrayColorSpace 0.4 0.7');
+  backing.fill=2;
+  backing.presentationLayer=()=>({backgroundColor:()=>gray});
+  backing.animationKeys=()=>Object.keys(backing.animations);
+  backing.animations={transitionFill:Object.assign(new View('CABasicAnimation'),{keyPath:()=>'backgroundColor'}),position:{},opacity:{},group:{},bounds:{}};
+  setActivity(f,true);
+  assert.deepEqual(Object.keys(backing.animations),['position','opacity','group','bounds']);
+  assert.equal(backing.fill,2);
+  assert.equal(f.created,0);
+});
+test('independent gray layer fades during back-to-back app opens preserve the selected tint',()=>{
+  for(const mode of ['Transparent','Glass Lite','Liquid Glass']) {
+    const f=fixture(mode,{rounded:true,prefs:{tint:15}});
+    const layer=new View('CALayer');
+    f.host.layer=()=>layer; layer.corner=18;
+    const gray=neutral('UIExtendedSRGBColorSpace 0.33 0.33 0.33 1');
+    for(let i=0;i<5;i++){
+      setActivity(f,!!(i%2),()=>{layer.fill=gray;});
+      if(mode==='Glass Lite') assert.deepEqual(Array.from(layer.fill),[0,.15]);
+      else assert.equal(layer.fill,2);
+    }
+    drain(f);
+    f.toggle(false); assert.equal(layer.fill,gray);
+  }
+});
+function flashlightFixture(f,name='FlashlightUI.FlashlightActivityView') {
+  const bg=new View('UIView'), icon=new View('UIImageView'), beam=new View('FlashlightBeamView');
+  const slider=new View('UISlider'), privacy=new View('SBPrivacyIndicatorView');
+  const root=new View(name,[bg,icon,beam,slider,privacy]);
+  bg.interactive=false;
+  const artwork=[icon,beam,slider,privacy];
+  for (const v of [root,bg,...artwork]) v.fill=black;
+  f.content.insertSubview_atIndex_(root,0);
+  return {bg,root,artwork};
+}
+test('compact and expanded flashlight backings clear even without the music repair option',()=>{
+  const f=fixture('Transparent',{rounded:true,prefs:{rim:'Tắt',wave:false,diagnostics:true}});
+  const {bg,root,artwork}=flashlightFixture(f);
+  for(const box of [[0,0,36,36],[0,0,280,184]]) {
+    root.box=bg.box=box;
+    root.fill=bg.fill=black;
+    setActivity(f,true); drain(f);
+    for (const v of [root,bg]) {
+      assert.equal(v.fill,clear); assert.equal(v.hidden,false); assert.equal(v.opaque,false);
+    }
+    for(const v of artwork) {
+      assert.equal(v.fill,black); assert.equal(v.hidden,false); assert.equal(v.interactive,true);
+    }
+    assert.equal(root.interactive,true);
+  }
+  assert.match(f.logs.join(' '),/torch=[1-9]/);
+  assert.equal(f.created,0);
+  f.toggle(false);
+  for(const v of [bg,root]) { assert.equal(v.fill,black); assert.equal(v.opaque,true); }
+});
+test('a flashlight hosting controller can identify an otherwise generic surface',()=>{
+  const f=fixture('Transparent');
+  const {root,bg}=flashlightFixture(f,'_UIHostingView');
+  const vc=new View('FlashlightUI.FlashlightViewController');
+  vc.viewIfLoaded=()=>root; root.nextResponder=()=>vc;
+  f.tick();
+  assert.equal(bg.fill,clear);
+  assert.equal(root.fill,clear);
+  root.fill=bg.fill=black;
+  f.tick(1);
+  assert.equal(root.fill,clear);
+  assert.equal(bg.fill,clear);
+});
+
+test('only full-size inactive neutral plates behind the Island are hidden across refreshes',()=>{
+  const f=fixture('Transparent',{rounded:true});
+  const gray=neutral('UIExtendedGrayColorSpace 0.33 1');
+  const plate=()=>{
+    const v=new View('UIView');
+    v.fill=gray;v.interactive=false;
+    return v;
+  };
+  const inner=plate(), outer=plate(), active=plate(), offset=plate(), above=plate(), tiny=plate();
+  active.interactive=true; offset.position=[5,0,122,36];tiny.box=[0,0,30,30];
+  f.win.insertSubview_atIndex_(outer,0);
+  f.win.insertSubview_atIndex_(active,0);
+  f.win.insertSubview_atIndex_(offset,0);
+  f.win.insertSubview_atIndex_(tiny,0);
+  f.win.insertSubview_atIndex_(above,f.win.children.length);
+  f.host.insertSubview_atIndex_(inner,1);
+  for(let i=0;i<3;i++) {
+    setActivity(f,i%2===0);drain(f);
+    assert.equal(inner.hidden,true);
+    assert.equal(outer.hidden,true);
+    for(const v of [active,offset,above,tiny]) assert.equal(v.hidden,false);
+  }
+  inner.insertSubview_atIndex_(new View('UIImageView'),0);
+  f.tick();
+  assert.equal(inner.hidden,false);
+  f.toggle(false);
+  assert.equal(outer.hidden,false);
+});
+test('flashlight arrives without waiting for discovery and supports live opt-out and restoration',()=>{
+  const f=fixture('Transparent',{rounded:true,prefs:{rim:'Tắt'}});
+  const {root,bg}=flashlightFixture(f);
+  const scans=f.win.scans;
+  const added=f.hooks.get(f.content.type+':didAddSubview:');
+  assert.equal(added(f.content,()=>31,root),31);
+  assert.equal(root.fill,clear);
+  assert.equal(bg.fill,clear);
+  assert.equal(f.win.scans,scans);
+  drain(f);
+  for (const enabled of [false,true,false,true]) {
+    f.prefs.torch=enabled;f.change();
+    assert.equal(root.fill,enabled?clear:black);
+    assert.equal(bg.fill,enabled?clear:black);
+    assert.equal(f.host.fill,clear);
+  }
+  f.toggle(false);drain(f);
+  assert.equal(root.fill,black);
+  assert.equal(bg.fill,black);
+  assert.equal(f.created,0);
+});
+test('a dedicated flashlight material can fade without dimming a control or a privacy glyph',()=>{
+  const f=fixture('Transparent');
+  const {root,artwork}=flashlightFixture(f);
+  const material=withAlpha(new View('MTMaterialView',[new View('_UIBackdropView')]),0.7);
+  material.interactive=false;
+  root.insertSubview_atIndex_(material,0);
+  f.tick();
+  assert.equal(material.alpha(),0);
+  assert.equal(root.hidden,false);
+  material.insertSubview_atIndex_(new View('SBPrivacyIndicatorView'),0);
+  f.tick();
+  assert.equal(material.alpha(),0.7);
+  for (const v of artwork) assert.equal(v.fill,black);
+});
+test('opaque artwork, unrelated activities and remote flashlight content remain unchanged',()=>{
+  for(const name of ['FlashlightUI.FlashlightBeamView','FlashlightUI.FlashlightIconView',
+      'FlashlightUI.FlashlightButton','FlashlightUI.FlashlightRemoteView','MusicActivityView','UnknownView']) {
+    const f=fixture('Transparent',{rounded:true,prefs:{diagnostics:true}});
+    const {root,bg}=flashlightFixture(f,name);
+    f.tick();
+    assert.equal(root.fill,black,name);
+    assert.equal(bg.fill,black,name);
+    assert.equal(root.opaque,true,name);
+    assert.match(f.logs.join(' '),/torch=0/);
+  }
+});
+test('a gray fade does not cancel a grouped animation or change non-background keys',()=>{
+  const f=fixture('Transparent');
+  const layer=new View('CALayer');
+  layer.fill=2;
+  layer.presentationLayer=()=>({backgroundColor:()=>neutral('UIExtendedGrayColorSpace 0.2 1')});
+  layer.animationKeys=()=>Object.keys(layer.animations);
+  const group=Object.assign(new View('CAAnimationGroup'),{animations:()=>[{},{}]});
+  layer.animations={backgroundColor:group,bounds:{},other:{}};
+  f.content.layer=()=>layer;
+  setActivity(f,true);
+  assert.equal(layer.animations.backgroundColor,group);
+  assert.deepEqual(Object.keys(layer.animations),['backgroundColor','bounds','other']);
 });

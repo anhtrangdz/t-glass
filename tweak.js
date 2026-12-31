@@ -103,13 +103,27 @@ function solidBlack(color) {
   return /^UI(?:Extended)?(?:GrayColorSpace 0|SRGBColorSpace 0 0 0) 1$/.test(String(color));
 }
 
-// A fade during an app switch can briefly use translucent black. Only accept
-// it on the Island's own background, never on media or on our tinted surface.
+// Keep strict black matching for shadows, generic plates and artwork.
 function blackBackdrop(color) {
   if (solidBlack(color)) return true;
   if (!color || same(color, clear)) return false;
   const match = /^UI(?:Extended)?(?:GrayColorSpace 0|SRGBColorSpace 0 0 0|DisplayP3ColorSpace 0 0 0) ([\d.]+)$/.exec(String(color));
   return !!match && Number(match[1]) > 0 && Number(match[1]) <= 1;
+}
+
+// During a transition UIKit can interpolate in gray, sRGB or P3. Accept
+// neutral dark/mid grays only on positively identified background surfaces.
+// A colored fill, a highlight and the user's glass tint remain independent.
+function islandFill(color) {
+  if (blackBackdrop(color)) return true;
+  if (!color || same(color,clear)) return false;
+  const m = /^UI(?:Extended)?(Gray|SRGB|DisplayP3)ColorSpace\s+([\d.eE+\-\s]+)$/.exec(String(color));
+  if (!m) return false;
+  const channels = m[2].trim().split(/\s+/).map(Number);
+  const alpha = channels.pop();
+  if (!(alpha>0 && alpha<=1) || channels.length!==(m[1]==="Gray"?1:3)) return false;
+  const high=Math.max(...channels), low=Math.min(...channels);
+  return low>=0 && high<=0.6 && high-low<=0.005;
 }
 
 function rememberFill(view, color) {
@@ -129,7 +143,7 @@ function clearFill(view, backdrop = false) {
     if (rec) rec.live = true;
     return;
   }
-  if (!(backdrop ? blackBackdrop(color) : solidBlack(color))) return;
+  if (!(backdrop ? islandFill(color) : solidBlack(color))) return;
   rememberFill(view, color);
   view.setBackgroundColor_(clear);
 }
@@ -138,10 +152,23 @@ function clearFill(view, backdrop = false) {
 // has cleared the model value. Preserve all position, mask and size animations.
 function finishBlackFade(layer) {
   try {
-    if (!layer.animationForKey_("backgroundColor")) return;
+    const direct=layer.animationForKey_("backgroundColor");
+    const keys=readUI(layer,"animationKeys");
+    if (!direct && !keys?.length) return;
     const shown = layer.presentationLayer();
     const cg = shown && shown.backgroundColor();
-    if (cg && blackBackdrop(Color.colorWithCGColor_(cg))) layer.removeAnimationForKey_("backgroundColor");
+    if (!cg || !islandFill(Color.colorWithCGColor_(cg))) return;
+    const directPath=direct && readUI(direct,"keyPath");
+    if (direct && (!directPath || directPath==="backgroundColor") && !readUI(direct,"animations"))
+      layer.removeAnimationForKey_("backgroundColor");
+    // Some transitions use a generated key. Never remove an entire group,
+    // or infer what it animates from the key's name.
+    if (Array.isArray(keys)) for (const key of keys.slice(0,16)) {
+      if (key==="backgroundColor") continue;
+      const anim=layer.animationForKey_(key);
+      if (readUI(anim,"keyPath")==="backgroundColor")
+        layer.removeAnimationForKey_(key);
+    }
   } catch (_) { /* optional presentation-layer access */ }
 }
 
@@ -244,8 +271,10 @@ function updateNative(rec) {
   const view = rec.view;
   const current = view.backgroundColor();
   const own = same(current, rec.applied);
-  if (!own && current && !same(current, clear) && !blackBackdrop(current)) return;
-  if (!own && blackBackdrop(current)) rec.original = current;
+  if (!own && current && !same(current, clear)) {
+    if (!islandFill(current)) return;
+    rec.original = current;
+  }
   const layer = view.layer();
   nativePaint(rec, layer);
   if (!same(current, rec.applied)) {
@@ -264,7 +293,7 @@ function updateNative(rec) {
     }
     if (cg && !same(view,layer)) {
       const shown = Color.colorWithCGColor_(cg);
-      if (blackBackdrop(shown) && !same(shown, rec.applied)) {
+      if (!same(shown, rec.applied) && islandFill(shown)) {
         if (!rec.backing) rec.backing = shown;
         layer.setBackgroundColor_(rec.applied.CGColor());
       }
@@ -539,7 +568,7 @@ function clearBlackLayer(layer, backdrop = false, owner = null) {
   const cg = layer.backgroundColor();
   if (!cg) { if (rec) rec.live = true; return true; }
   const color = Color.colorWithCGColor_(cg);
-  if (!(backdrop ? blackBackdrop(color) : solidBlack(color))) return same(color, clear);
+  if (!(backdrop ? islandFill(color) : solidBlack(color))) return same(color, clear);
   if (rec) { rec.live = true; rec.color = color; }
   else records.push({ kind: "layerFill", view: layer, color, owner, live: true });
   layer.setBackgroundColor_(null);
@@ -564,10 +593,68 @@ function deepBacking(wave, lines) {
   }
 }
 
+// A flashlight can supply its own backing inside the player. A black tile
+// alone is not evidence of a flashlight. Never change the activity's alpha.
+const torchName = /flashlight|(?:^|[._])(?:SB|UI)?Torch(?:UI|Activity|View|Module|Presentation)/i;
+const torchProtect = /Beam|RayView|LightCone|Image|Lens|Glyph|Icon|Button|Control(?!ler)|Slider|Knob|Handle|Track|Level|Intensity|Label|Text|Indicator|Camera|Privacy|Microphone|Snapshot|RemoteView|Artwork|Waveform/i;
+function torchRoot(v,name) {
+  if (torchProtect.test(name)) return false;
+  if (torchName.test(name)) return true;
+  if (!/(?:Hosting|Activity|Platter)View|^UIView$/.test(name)) return false;
+  const controller=readUI(v,"nextResponder");
+  if (!controller) return false;
+  const type=nameOf(controller);
+  return /Controller/.test(type) && torchName.test(type) && same(readUI(controller,"viewIfLoaded"),v);
+}
+function matchingPlate(view,parent,material=false) {
+  if (view.isUserInteractionEnabled() || (!material && (view.subviews() || []).length)) return false;
+  const frame=view.convertRect_toView_(view.bounds(),parent);
+  const box=parent.bounds();
+  return fits(box) && frame.every((n,i)=>Math.abs(n-box[i])<=1.5);
+}
+function torchBackings(root,targets) {
+  if (!fits(root.bounds())) return;
+  const add=(view,plate=false,material=false)=>{
+    if (!targets.some(t=>same(t.view,view))) targets.push({view,root,plate,material});
+  };
+  add(root);
+  const children=root.subviews() || [];
+  for (let i=0;i<children.length && i<12;i++) {
+    const v=children[i], name=nameOf(v);
+    if (torchProtect.test(name) || v.tag()===TAG) continue;
+    if (i===0 && children.length>1 && materialPart.test(name) &&
+        matchingPlate(v,root,true) && stillBackground(v)) add(v,true,true);
+    else if (i===0 && name==="UIView" && children.length>1 && matchingPlate(v,root)) add(v,true);
+    else if (/(?:Background|Backdrop)View$/.test(name) &&
+        (torchName.test(name) || materialPart.test(name)) && fits(v.bounds())) add(v);
+  }
+}
+function repairTorch(target) {
+  const {root,view,plate,material}=target;
+  if (!islandWindow(root) || !torchRoot(root,nameOf(root))) return;
+  if (!same(root,view) && !same(view.superview(),root)) return;
+  if (plate && (!matchingPlate(view,root,material) || !same(root.subviews()[0],view))) return;
+  if (material) {
+    if (stillBackground(view)) muteParent(view);
+  } else clearBackdrop(view);
+}
+function torchAttached(parent,child) {
+  if (!fixTorch || !child || !islandWindow(parent) || !torchRoot(child,nameOf(child))) return;
+  busy=true;
+  try {
+    const targets=[];
+    torchBackings(child,targets);
+    for (const t of targets) {
+      repairTorch(t);
+      if (cachedTorches.length<24 && !cachedTorches.some(old=>same(old.view,t.view))) cachedTorches.push(t);
+    }
+  } finally { busy=false; }
+  layoutChanged(parent);
+}
 function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null) {
   const parents = backgroundParents(win, sender);
   const hosts = [], fills = [], decorations = [], groups = [], lines = [], waves = [];
-  const plates = [], waveRoots = [];
+  const plates = [], waveRoots = [], torches = [];
   const wantsMedia = !backgroundOnly && edge.style !== "Tắt" && edge.color === "Music Tint";
   const sharedMedia = {};
   let context = sharedMedia;
@@ -578,6 +665,10 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
     lines.push(depth + ":" + name + " " + Math.round(rect[2]) + "x" + Math.round(rect[3]));
   }
   function observe(v, name) {
+    if (fixTorch && torchRoot(v,name)) {
+      try { torchBackings(v,torches); } catch (_) { /* optional activity layout */ }
+      return true;
+    }
     if (name === "MRUArtworkView") context.art = v;
     if (!waveName.test(name)) return false;
     if (!context.wave || name === "MRUWaveformView") context.wave = v;
@@ -588,7 +679,7 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
     return true;
   }
   function media(root, depth) {
-    if (depth > 8 || mediaBudget <= 0 || (!fixWave && !diagnostic && !wantsMedia)) return;
+    if (depth > 8 || mediaBudget <= 0 || (!fixWave && (backgroundOnly || !fixTorch) && !diagnostic && !wantsMedia)) return;
     for (const v of root.subviews() || []) {
       if (--mediaBudget < 0) return;
       const name = nameOf(v);
@@ -596,7 +687,7 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
       if (observe(v, name)) {
         // MediaControls.WaveformView can wrap MRUWaveformView. Stop at
         // the native renderer, before entering its individual bar views.
-        if (!/^MRU/.test(name)) media(v, depth + 1);
+        if (waveName.test(name) && !/^MRU/.test(name)) media(v, depth + 1);
       } else if (!protectedContent.test(name)) media(v, depth + 1);
     }
   }
@@ -610,7 +701,7 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
     }
     trace(depth, name, view);
     if (observe(view, name)) {
-      if (!/^MRU/.test(name)) media(view, 0);
+      if (waveName.test(name) && !/^MRU/.test(name)) media(view, 0);
       return false;
     }
     if (/(?:Hosting|Activity)View/.test(name)) media(view, 0);
@@ -661,6 +752,16 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
     const plain = name === "UIView" && !subs.length;
     const blackLeaf = plain && fits(view.bounds()) &&
       blackBackdrop(view.backgroundColor());
+    // An unlabelled gray plate is only eligible directly behind the Island,
+    // matching its entire footprint. Do not hide arbitrary gray UIViews.
+    if (plain && !blackLeaf && !view.isUserInteractionEnabled() &&
+        fits(view.bounds()) && islandFill(view.backgroundColor())) {
+      const parentView=view.superview();
+      if (inside && parentView && nameOf(parentView)===CONTAINER &&
+          same(parentView.subviews().find(v=>v.tag()!==TAG),view) &&
+          matchingPlate(view,parentView)) decorations.push(view);
+      else if (!inside && !isBackground) plates.push({view,first:hosts.length,gray:true});
+    }
     if (known || (blackLeaf && (inside || isBackground)) ||
         (legacy && plain && fits(view.bounds()) && !view.isUserInteractionEnabled())) {
       decorations.push(view);
@@ -678,10 +779,10 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
   if (plates.length) {
     const inWindow = v => v.convertRect_toView_(v.bounds(), win);
     const boxes = hosts.map(h => inWindow(h.view));
-    for (const { view, first } of plates) {
+    for (const { view, first, gray } of plates) {
       // A previously matched plate can outlive its host for a few frames.
       // Keep it covered only while it is still the same centered decoration.
-      if (!boxes.length && !view.isUserInteractionEnabled()) {
+      if (!gray && !boxes.length && !view.isUserInteractionEnabled()) {
         const rec = findRecord(view, "hidden");
         if (rec && same(rec.plateWindow, win)) {
           const [x, y, w, h] = inWindow(view);
@@ -691,6 +792,10 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
       }
       if (first >= boxes.length) continue;
       const frame = inWindow(view);
+      if (gray) {
+        if (boxes.some((box,i)=>i>=first && box.every((n,k)=>Math.abs(n-frame[k])<=1.5))) decorations.push(view);
+        continue;
+      }
       if (fits(frame) && boxes.some((box, i) => {
         if (i < first) return false;
         if (box.every((n, k) => Math.abs(n - frame[k]) <= 2)) return true;
@@ -712,9 +817,10 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
       }
     }
   }
-  return { hosts, fills, decorations, groups, parents, lines, waves, waveRoots };
+  return { hosts, fills, decorations, groups, parents, lines, waves, waveRoots, torches };
 }
 
+let fixTorch=true, cachedTorches=[];
 let windows = [], mode = "Original", tint = 25, diagnostic = false, fixWave = true, deepWave = true;
 let generation = 0, queued = false, dirty = false, source = null;
 let rediscover = false, switching = false, arriving = null, cachedFills = [];
@@ -756,6 +862,9 @@ function finishHandoff() {
 }
 
 function applyBackgrounds(result) {
+  for (const t of result.torches) {
+    try { repairTorch(t); } catch (_) { /* a detached accessory must not abort the Island */ }
+  }
   for (const group of result.groups) {
     muteParent(group);
     const rec = findRecord(group, "parent");
@@ -783,6 +892,7 @@ function refresh(discover = false, hint = null) {
   try {
     if (!enabled || mode === "Original") {
       sweep(true);
+      cachedTorches = [];
       cachedFills = [];
       windows = [];
       report("Original");
@@ -800,12 +910,13 @@ function refresh(discover = false, hint = null) {
     }
     // A newly attached aperture can be ahead of the system window list.
     if (hint && !hint.isHidden() && !windows.some(w => same(w, hint))) windows = windows.concat([hint]);
-    const tree = [], hosts = [], fills = [];
+    const tree = [], hosts = [], fills = [], torches = [];
     let waveViews = 0;
     for (const rec of records) rec.live = false;
     for (const win of windows) {
       const result = inspect(win, diagnostic, fixWave);
       hosts.push(...result.hosts);
+      torches.push(...result.torches);
       waveViews += result.waves.length;
       // The system can put the center plate in another aperture window.
       // Remove it in all modes, before creating any backdrop-sampling material.
@@ -825,6 +936,7 @@ function refresh(discover = false, hint = null) {
       tree.push(...result.lines);
     }
     cachedFills = fills;
+    cachedTorches = torches;
     for (const h of hosts) addGlass(h.view, h.box, mode, tint, h.win, h.media);
     // Keep both windows intact for as long as they are being composited.
     if (!switching) sweep(false);
@@ -840,7 +952,7 @@ function refresh(discover = false, hint = null) {
     report((glass ? glass.type : mode) + " | windows=" + windows.length +
       " hosts=" + hosts.length + " backgrounds=" + count + " waveViews=" + waveViews +
       " native=" + native + " rims=" + rims + " materials=" + materials +
-      " parents=" + parents + " shadows=" + shadows +
+      " parents=" + parents + " shadows=" + shadows + " torch=" + torches.length +
       (count || native ? "" : " | no background matched"));
     const layout = tree.join(" / ");
     if (diagnostic && layout !== lastTree) {
@@ -873,7 +985,7 @@ function preferences() {
   return {
     mode: ["Liquid Glass", "Glass Lite", "Transparent"].includes(next) ? next : "Original",
     tint: Number.isFinite(value) ? Math.max(0, Math.min(80, value)) : 25,
-    wave: pref("wave") !== false, deep: pref("deepWave") !== false,
+    wave: pref("wave") !== false, deep: pref("deepWave") !== false, torch:pref("torch")!==false,
     debug: !!pref("diagnostics"), edge: options()
   };
 }
@@ -901,7 +1013,7 @@ function configure(force = false, poll = false) {
   const {wave, deep, debug, edge: nextEdge} = next;
   if (debug && !diagnostic) lastReport = lastTree = "";
   const rebuild = force || !enabled || next.mode !== mode || mode === "Original";
-  const choice = rebuild || wave !== fixWave || deep !== deepWave || debug !== diagnostic ||
+  const choice = rebuild || wave !== fixWave || deep !== deepWave || next.torch !== fixTorch || debug !== diagnostic ||
     edge.style !== nextEdge.style || edge.color !== nextEdge.color || edge.minimal !== nextEdge.minimal;
   const changed = JSON.stringify(edge) !== JSON.stringify(nextEdge);
   savedSettings = signature;
@@ -928,6 +1040,7 @@ function configure(force = false, poll = false) {
   drag = null;
   mode = next.mode;
   fixWave = wave;
+  fixTorch = next.torch;
   deepWave = deep;
   edge = nextEdge;
   diagnostic = debug;
@@ -987,6 +1100,9 @@ function repairKnown() {
   busy = true;
   try {
     repairUnderlay(null,null);
+    if (fixTorch) for (const t of cachedTorches) {
+      try { repairTorch(t); } catch (_) { verifyEdit=true; }
+    }
     for (const r of records) {
       if (r.live && r.kind === "glass" && islandWindow(r.view)) clearHostShadow(r.view);
       if (r.kind !== "hidden" || !r.live || r.view.isHidden()) continue;
@@ -1207,6 +1323,7 @@ for (const type of backdropTypes) {
 }
 
 for (const type of [CONTAINER, CONTENT]) {
+  watch(type,"didAddSubview:",torchAttached);
   watch(type, "didMoveToWindow", view => {
     const win = islandWindow(view);
     if (!win) { layoutChanged(null); return; }
@@ -1224,11 +1341,11 @@ for (const type of [CONTAINER, CONTENT]) {
           const surface = type === CONTAINER && findRecord(view, "glass");
           if (surface && surface.direct) {
             surface.original = color;
-            if (!color || same(color, clear) || blackBackdrop(color)) {
+            if (!color || same(color, clear) || islandFill(color)) {
               direct = surface;
               suppress = true;
             }
-          } else if (blackBackdrop(color)) {
+          } else if (islandFill(color)) {
             rememberFill(view, color);
             suppress = true;
           } else {
