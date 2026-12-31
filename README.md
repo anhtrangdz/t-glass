@@ -1,8 +1,12 @@
-# T-Glass 0.5.1 cho jinsb
+# T-Glass 0.5.2 cho jinsb
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 
-**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Đã kiểm tra bằng mô phỏng JavaScript. Chưa đo độ mượt hoặc xác nhận hết vệt đen trên SE 3 thật.
+**Bản thử nghiệm** dành cho iOS 27.0.1 (24A446). Bản 0.5.2 chưa chạy bộ kiểm thử mô phỏng và chưa kiểm thử trên SE 3 thật.
+
+## Giảm nháy đen khi về Home ở 0.5.2
+
+Khi đang nghe YouTube và trở về Home, T-Glass đặt kính và viền ngay trong lần xử lý nền của khung nhạc mới. Nếu iOS tạm thời trả về bán kính bằng 0, gói chuyển màu nền sang lớp kính hiện có. Viền được giữ nguyên để tránh khởi động lại hiệu ứng và khôi phục màu đen giữa chừng. Chọn **Transparent** và đặt **Độ tối nền** về **0%** nếu muốn bỏ hẳn màu tối do T-Glass thêm vào.
 
 ## Sửa lỗi đổi viền và Liquid Glass ở 0.5.1
 
@@ -72,7 +76,7 @@ Từ 0.3.0 lên 0.4.0, kiểu viền cũ được thay bằng **Tĩnh**. Các t�
 
 ## Nếu viền chưa hiện
 
-Kiểm tra phiên bản 0.5.1 có mục **Kiểu viền**. Thử lại bằng viền **Tĩnh** màu **Red** và tắt **Ẩn khi Island trống**. Nếu có màu nhưng không chuyển động, kiểm tra chế độ nguồn điện thấp. Bật **Ghi log chẩn đoán** rồi đổi kiểu viền để xem các dòng `[T-Glass]`.
+Thử lại bằng viền **Tĩnh** màu **Red** và tắt **Ẩn khi Island trống**. Nếu có màu nhưng không chuyển động, kiểm tra chế độ nguồn điện thấp. Bật **Ghi log chẩn đoán** rồi đổi kiểu viền để xem các dòng `[T-Glass]`.
 
 - `windows=0` hoặc `hosts=0` cho biết gói chưa tìm thấy cửa sổ hoặc khung nền thích hợp.
 - `Core Animation` hoặc `direct` mô tả cách gói yêu cầu hiệu ứng. Log không xác nhận hình ảnh thực tế.

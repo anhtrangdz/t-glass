@@ -4,13 +4,13 @@
     {
       "id": "io.github.anhtrangdz.tglass",
       "name": "T-Glass",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Áp dụng kiểu viền và màu ngay khi chọn, tự tìm lại Island khi đổi cửa sổ và sửa góc vuông của Liquid Glass. Giữ 5 hiệu ứng và nền theo iOS. Cảm hứng từ mineland của Huy Nguyễn (34306).",
-      "file": "packages/io.github.anhtrangdz.tglass-0.5.1.json",
-      "sha256": "bd57afa5e586c058b919063ac5edc93016be501268c16cebf1f9a0dd04a2fb5e"
+      "description": "Giảm nháy đen khi từ YouTube về Home. Áp dụng kính ngay khi khung nhạc xuất hiện, giữ cùng lớp viền khi Island đổi dạng. Cảm hứng từ mineland của Huy Nguyễn (34306).",
+      "file": "packages/io.github.anhtrangdz.tglass-0.5.2.json",
+      "sha256": "712c08204264302ce1cf8c160a0f293990dbdc278a6e5becfc9ae4b8c8988ba3"
     }
   ]
 }

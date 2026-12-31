@@ -41,6 +41,7 @@ function undo(record) {
     record.view = null;
     record.geometry = null;
     record.direct = false;
+    record.rounded = false;
     record.original = record.applied = record.backing = record.tint = null;
     // whenGone retains each registered view. Reuse detached views on mode changes.
     if (!spare[record.mode]) spare[record.mode] = record;
@@ -321,9 +322,7 @@ function applyTint(rec, tint) {
 function addGlass(host, box, mode, tint, win, media) {
   let rec = findRecord(host, "glass");
   if (rec && rec.direct && mode !== "Liquid Glass") rec.mode = rec.type = mode;
-  if (rec && (rec.mode !== mode || (rec.direct && host.layer().cornerRadius() <= 0) ||
-      (!rec.direct && mode !== "Liquid Glass" &&
-      !rec.rounded && host.layer().cornerRadius() > 0))) {
+  if (rec && rec.mode !== mode) {
     const native = rec.direct;
     undo(rec);
     records.splice(records.indexOf(rec), 1);
@@ -333,19 +332,34 @@ function addGlass(host, box, mode, tint, win, media) {
   if (!rec) {
     rec = spare[mode] || newSurface(mode);
     delete spare[mode];
-    const native = useNative(host, mode);
-    if (native) {
-      Object.assign(rec, native);
-      rec.overlay.setBackgroundColor_(clear);
-    }
     rec.view = host;
     records.push(rec);
   }
   rec.live = true;
   rec.win = win;
   rec.media = media;
-  rec.rounded = host.layer().cornerRadius() > 0;
   const glass = rec.overlay;
+  const rounded = host.layer().cornerRadius() > 0;
+  // A host can briefly report radius zero between two rounded states.
+  // Transfer the tint in place. Undo would restore the original black fill,
+  // detach the rim and restart its animation on each change.
+  if (rec.direct && !rounded) {
+    rec.direct = false;
+    rememberFill(host, rec.original);
+    if (rec.backing && !findRecord(host.layer(), "layerFill"))
+      records.push({ kind:"layerFill", view:host.layer(), color:rec.backing, owner:host, live:true });
+    if (same(host.backgroundColor(), rec.applied)) host.setBackgroundColor_(clear);
+    rec.tint = null;
+    clearBackdrop(host);
+  } else if (!rec.direct && rounded && !rec.rounded && mode !== "Liquid Glass") {
+    const native = useNative(host, mode);
+    if (native) {
+      Object.assign(rec, native);
+      rec.tint = null;
+      glass.setBackgroundColor_(clear);
+    }
+  }
+  rec.rounded = rounded;
   if (!same(glass.superview(), host)) {
     rec.geometry = null;
     removeEdge(rec);
@@ -698,6 +712,14 @@ function applyBackgrounds(result) {
   for (const v of result.decorations) hideDecoration(v);
 }
 
+// Prepare the arriving player and its rim in the very same callback as
+// background removal. Leave media discovery to the normal settled pass.
+function prepareIsland(host, box, win) {
+  const prior = findRecord(host, "glass");
+  addGlass(host, box, mode, tint, win, prior?.media || {});
+  if (!cachedFills.some(v => same(v, host))) cachedFills.push(host);
+}
+
 function refresh(discover = false, hint = null, editing = false) {
   if (busy) return;
   busy = true;
@@ -713,7 +735,7 @@ function refresh(discover = false, hint = null, editing = false) {
       const found = views(WINDOW) || [];
       // A transient empty list during a preference change should not remove
       // a still-attached surface. Normal discovery can release it later.
-      if (found.length || !editing || !attached()) windows = found;
+      if (found.length || !(editing || fading) || !attached()) windows = found;
     }
     // A newly attached aperture can be ahead of the system window list.
     if (hint && !hint.isHidden() && !windows.some(w => same(w, hint))) windows = windows.concat([hint]);
@@ -886,20 +908,28 @@ function repairKnown() {
 }
 
 // App handoffs can swap the idle pill and the player before another layout.
-// Do one background-only pass in the callback, before returning to UIKit.
-// Keep the existing glass and media until the normal settled pass.
+// Keep the current media reference across the handoff so Music Tint does
+// not flash its fallback color while the player subtree is being rebuilt.
 function handoff(win, reason, sender = null) {
   if (!active()) return;
   const fresh = win && !same(arriving, win) && !windows.some(w => same(w, win));
   if (fresh) arriving = win;
   const content = reason === "player" || reason === "idle";
-  if (content || fresh || reason === "appear" || reason === "visible") fading = {};
+  if (content || fresh || reason === "appear" || reason === "visible" ||
+      (reason === "container" && !fading)) fading = {};
   if (content || fresh || !win) rediscover = true;
-  if (!switching || content || fresh || sender) {
+  if (!switching || content || fresh || sender || reason === "container") {
     busy = true;
     try {
       const targets = arriving ? windows.concat([arriving]) : windows;
-      for (const w of targets) applyBackgrounds(inspect(w, false, false, true, sender));
+      const incoming = [];
+      for (const w of targets) {
+        const result = inspect(w, false, false, true, sender);
+        applyBackgrounds(result);
+        incoming.push(...result.hosts);
+      }
+      for (const h of incoming) prepareIsland(h.view, h.box, h.win);
+      if (incoming.length) paintEdges();
       if (diagnostic) log("[T-Glass] handoff " + reason + " windows=" + targets.length);
     } catch (_) { rediscover = true; }
     finally { busy = false; }
@@ -911,6 +941,20 @@ function handoff(win, reason, sender = null) {
 function layoutChanged(view) {
   if (!active()) return;
   if (view) source = view;
+  // A container can attach with empty bounds. Its first usable layout
+  // must not wait behind the outgoing window's queued resize.
+  if (view && (!queued || switching || fading) && nameOf(view) === CONTAINER) {
+    const ring = findRecord(view, "glass");
+    if (!ring || (!queued && !same(ring.overlay.superview(), view))) {
+      const win = islandWindow(view);
+      if (win && fits(view.bounds())) handoff(win, "container");
+    } else if (queued && Date.now() - (ring.checkedAt || 0) >= 32) {
+      ring.checkedAt = Date.now();
+      busy = true;
+      try { clearBackdrop(view); clearHostShadow(view); }
+      finally { busy = false; }
+    }
+  }
   if (queued) { dirty = true; return; }
   // Check the first and settled geometry. Flexible width/height and UIKit's
   // capsule follow intermediate frames without synchronous per-frame work.
@@ -951,17 +995,16 @@ function layoutChanged(view) {
       return;
     }
     queued = dirty = switching = false;
-    const retry = arriving && !windows.some(w => same(w, arriving));
+    const hint = arriving;
     arriving = null;
-    refresh(needsDiscovery() || !!retry);
+    refresh(needsDiscovery() || !!hint, hint);
     finishHandoff();
   }
   after(0.02, () => {
     if (ticket !== layoutTicket || !queued) return;
     dirty = false;
     if (needsDiscovery()) {
-      refresh(true);
-      if (arriving && windows.some(w => same(w, arriving))) arriving = null;
+      refresh(true, arriving);
     }
     else try { repairKnown(); } catch (_) { rediscover = true; }
     after(0.16, settle);
@@ -1096,8 +1139,9 @@ every(1, () => {
   if (queued) {
     if (Date.now() - queuedAt < 1000) return;
     queued = dirty = rediscover = switching = false;
+    const hint = arriving;
     source = arriving = null;
-    refresh(true);
+    refresh(true, hint);
     finishHandoff();
     return;
   }
