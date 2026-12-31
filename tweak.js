@@ -33,16 +33,15 @@ function undo(record) {
   const v = record.view;
   if (record.kind === "glass") {
     removeEdge(record);
-    if (record.direct) {
-      restoreNative(record);
-      return;
-    }
+    if (record.direct) restoreNative(record);
     record.overlay.removeFromSuperview();
     if (record.minimal) record.overlay.setHidden_(false);
     record.minimal = false;
     record.win = record.media = null;
     record.view = null;
     record.geometry = null;
+    record.direct = false;
+    record.original = record.applied = record.backing = record.tint = null;
     // whenGone retains each registered view. Reuse detached views on mode changes.
     if (!spare[record.mode]) spare[record.mode] = record;
   } else if (record.kind === "parent") {
@@ -187,24 +186,22 @@ function clearHostShadow(host) {
   } catch (_) { /* shadow controls are optional */ }
 }
 
-// Own only the fill and rim. UIKit owns size, position, corner radius,
-// masks, transforms, and the entire media/content subtree.
+// A rounded host can supply the fill. Always animate our own rim so UIKit
+// can redraw or replace its layer without overwriting the selected effect.
 function useNative(host, mode) {
   if (mode === "Liquid Glass") return null;
   try {
     const layer = host.layer();
     if (!(layer.cornerRadius() > 0)) return null;
-    const width = layer.borderWidth(), cg = layer.borderColor();
+    const width = layer.borderWidth();
     if (!Number.isFinite(width) || width > 0) return null;
     const original = host.backgroundColor();
     if (original && !same(original, clear) && !blackBackdrop(original)) return null;
-    const border = cg ? Color.colorWithCGColor_(cg) : null;
     const fill = findRecord(host, "fill");
     const backing = findRecord(layer, "layerFill");
     if (fill) records.splice(records.indexOf(fill), 1);
     if (backing) records.splice(records.indexOf(backing), 1);
-    return { view: host, overlay: host, direct: true, kind: "glass", type: mode, mode,
-      original: fill ? fill.color : original, backing: backing?.color, border, width };
+    return { direct: true, original: fill ? fill.color : original, backing: backing?.color };
   } catch (_) { return null; }
 }
 
@@ -215,8 +212,6 @@ function restoreNative(rec) {
     const cg = layer.backgroundColor();
     if (!cg || same(Color.colorWithCGColor_(cg), rec.applied)) layer.setBackgroundColor_(rec.backing.CGColor());
   }
-  layer.setBorderWidth_(rec.width);
-  layer.setBorderColor_(rec.border ? rec.border.CGColor() : null);
 }
 
 function updateNative(rec) {
@@ -275,20 +270,43 @@ function newSurface(mode) {
   return { overlay, type, mode, kind: "glass" };
 }
 
-function matchCorners(glass, host, radius) {
-  const layer = glass.layer();
+// The host can be rounded by a separate mask while its cornerConfiguration
+// describes a square. Give only our surface a size-aware capsule and a
+// positive CALayer radius, including on bridges without UIKit configurations.
+function matchCorners(rec, radius, limit, changed) {
+  const glass = rec.overlay, layer = glass.layer();
+  const reset = Math.abs(layer.cornerRadius() - radius) > 0.25;
+  if (!changed && !reset && readUI(glass, "clipsToBounds") !== false) return;
+  glass.setClipsToBounds_(true);
   try {
-    const config = readUI(host, "cornerConfiguration");
-    if (config && glass.respondsToSelector_("setCornerConfiguration:")) {
-      glass.setCornerConfiguration_(config);
-      return;
-    }
-    if (glass.respondsToSelector_("setCornerConfiguration:") && readUI(glass, "cornerConfiguration"))
-      glass.setCornerConfiguration_(null);
-    const curve = readUI(host.layer(), "cornerCurve");
+    const curve = readUI(rec.view.layer(), "cornerCurve");
     if (curve && layer.respondsToSelector_("setCornerCurve:")) layer.setCornerCurve_(curve);
-  } catch (_) { /* older UIView has just the layer radius */ }
+    if (glass.respondsToSelector_("setCornerConfiguration:")) {
+      const configs = cls("UICornerConfiguration");
+      if (configs && configs.respondsToSelector_("capsuleConfigurationWithMaximumRadius:")) {
+        const config = configs.capsuleConfigurationWithMaximumRadius_(limit);
+        if (config) glass.setCornerConfiguration_(config);
+      }
+    }
+  } catch (_) { /* use the explicit radius below */ }
   layer.setCornerRadius_(radius);
+}
+
+function fitSurface(rec, box) {
+  const glass = rec.overlay, host = rec.view;
+  const cap = Math.min(box[2], box[3]) / 2;
+  const corner = host.layer().cornerRadius();
+  // Compact Island is a pill. When expanded, follow the system's radius.
+  const limit = box[3] <= 64 || !(corner > 0) ? 40 : corner;
+  const radius = Math.min(cap, limit);
+  const key = box.join(",") + ":" + radius;
+  const changed = rec.geometry !== key;
+  const frame = rec.geometry && readUI(glass, "frame");
+  if (Array.isArray(frame) ? frame.some((n, i) => Math.abs(n - box[i]) > 0.25) : changed)
+    glass.setFrame_(box);
+  matchCorners(rec, radius, limit, changed);
+  rec.geometry = key;
+  rec.box = box;
 }
 
 function applyTint(rec, tint) {
@@ -296,6 +314,7 @@ function applyTint(rec, tint) {
   if (rec.tint === tint) return;
   const surface = rec.type === "Liquid Glass" ? rec.overlay.contentView() : rec.overlay;
   surface.setBackgroundColor_(tint ? Color.colorWithWhite_alpha_(0, tint / 100) : clear);
+  readUI(surface, "setNeedsDisplay");
   rec.tint = tint;
 }
 
@@ -305,39 +324,35 @@ function addGlass(host, box, mode, tint, win, media) {
   if (rec && (rec.mode !== mode || (rec.direct && host.layer().cornerRadius() <= 0) ||
       (!rec.direct && mode !== "Liquid Glass" &&
       !rec.rounded && host.layer().cornerRadius() > 0))) {
+    const native = rec.direct;
     undo(rec);
     records.splice(records.indexOf(rec), 1);
-    if (rec.direct) clearBackdrop(host);
+    if (native) clearBackdrop(host);
     rec = null;
   }
   if (!rec) {
-    rec = useNative(host, mode) || spare[mode] || newSurface(mode);
-    if (!rec.direct) delete spare[mode];
+    rec = spare[mode] || newSurface(mode);
+    delete spare[mode];
+    const native = useNative(host, mode);
+    if (native) {
+      Object.assign(rec, native);
+      rec.overlay.setBackgroundColor_(clear);
+    }
     rec.view = host;
     records.push(rec);
-    if (rec.direct) updateNative(rec);
   }
   rec.live = true;
   rec.win = win;
   rec.media = media;
-  rec.box = box;
-  if (rec.direct) return;
-  // Flat or masked-only containers and a real blur need a child view.
-  // Let UIKit size it through flexibleWidth + flexibleHeight.
+  rec.rounded = host.layer().cornerRadius() > 0;
   const glass = rec.overlay;
-  const cap = Math.min(box[2], box[3]) / 2;
-  const corner = host.layer().cornerRadius();
-  rec.rounded = corner > 0;
-  const radius = Math.min(cap, corner || 40);
-  const geometry = box.join(",") + ":" + radius;
-  if (rec.geometry !== geometry) {
-    const frame = rec.geometry && readUI(glass, "frame");
-    if (!Array.isArray(frame) || !frame.every((n, i) => n === box[i])) glass.setFrame_(box);
-    matchCorners(glass, host, radius);
-    rec.geometry = geometry;
+  if (!same(glass.superview(), host)) {
+    rec.geometry = null;
+    removeEdge(rec);
+    host.insertSubview_atIndex_(glass, 0);
   }
+  fitSurface(rec, box);
   applyTint(rec, tint);
-  if (!same(glass.superview(), host)) host.insertSubview_atIndex_(glass, 0);
 }
 
 // Only use a background accessor if the controller actually implements it.
@@ -635,7 +650,7 @@ function inspect(win, diagnostic, fixWave, backgroundOnly = false, sender = null
 let windows = [], mode = "Original", tint = 25, diagnostic = false, fixWave = true, deepWave = true;
 let generation = 0, queued = false, dirty = false, source = null;
 let rediscover = false, switching = false, arriving = null, cachedFills = [];
-let fading = null;
+let fading = null, queuedAt = 0, layoutTicket = 0, dragAt = 0;
 
 function active() {
   return !busy && enabled && mode !== "Original";
@@ -683,7 +698,7 @@ function applyBackgrounds(result) {
   for (const v of result.decorations) hideDecoration(v);
 }
 
-function refresh(discover = false) {
+function refresh(discover = false, hint = null, editing = false) {
   if (busy) return;
   busy = true;
   try {
@@ -694,7 +709,14 @@ function refresh(discover = false) {
       report("Original");
       return;
     }
-    if (discover || !windows.length) windows = views(WINDOW);
+    if (discover || !windows.length) {
+      const found = views(WINDOW) || [];
+      // A transient empty list during a preference change should not remove
+      // a still-attached surface. Normal discovery can release it later.
+      if (found.length || !editing || !attached()) windows = found;
+    }
+    // A newly attached aperture can be ahead of the system window list.
+    if (hint && !hint.isHidden() && !windows.some(w => same(w, hint))) windows = windows.concat([hint]);
     const tree = [], hosts = [], fills = [];
     let waveViews = 0;
     for (const rec of records) rec.live = false;
@@ -748,38 +770,88 @@ function refresh(discover = false) {
   } finally { busy = false; }
 }
 
-function configure() {
+function attached() {
+  try {
+    let found = false;
+    for (const r of records) {
+      if (!r.live || r.kind !== "glass") continue;
+      if (!same(islandWindow(r.view), r.win) || !same(r.overlay.superview(), r.view)) return false;
+      if (!r.win.isHidden() && !r.view.isHidden()) found = true;
+    }
+    return found;
+  } catch (_) { return false; }
+}
+
+function preferences() {
   const next = pref("mode");
-  const wave = pref("wave") !== false;
-  const deep = pref("deepWave") !== false;
-  const nextEdge = options();
-  const changed = JSON.stringify(edge) !== JSON.stringify(nextEdge);
-  const debug = !!pref("diagnostics");
-  if (debug && !diagnostic) lastReport = lastTree = "";
   const value = Number(pref("tint") ?? 25);
-  tint = Number.isFinite(value) ? Math.max(0, Math.min(80, value)) : 25;
-  // Reuse existing surfaces for all appearance controls. Only media tint may
-  // need a first lookup when the normal waveform pass is disabled.
-  const needsMedia = !wave && edge.color !== "Music Tint" && nextEdge.color === "Music Tint";
-  if (enabled && !needsMedia && next === mode && wave === fixWave && deep === deepWave && debug === diagnostic &&
-      records.some(r => r.kind === "glass")) {
+  return {
+    mode: ["Liquid Glass", "Glass Lite", "Transparent"].includes(next) ? next : "Original",
+    tint: Number.isFinite(value) ? Math.max(0, Math.min(80, value)) : 25,
+    wave: pref("wave") !== false, deep: pref("deepWave") !== false,
+    debug: !!pref("diagnostics"), edge: options()
+  };
+}
+
+let savedSettings = "", retryEdit = null, verifyEdit = false;
+// Retry only while an edit has no visible destination. Rapid selections
+// share the same callbacks, which always read the latest settings.
+function waitForSurface() {
+  if (!active() || retryEdit || attached()) return;
+  const retry = { delays: [0.08, 0.24, 0.60] };
+  retryEdit = retry;
+  function check() {
+    if (retry !== retryEdit || !active()) return;
+    if (!attached()) refresh(true, arriving);
+    if (attached() || !retry.delays.length) retryEdit = null;
+    else after(retry.delays.shift(), check);
+  }
+  after(retry.delays.shift(), check);
+}
+
+function configure(force = false, poll = false) {
+  const next = preferences();
+  const signature = JSON.stringify(next);
+  if (poll && signature === savedSettings) return false;
+  const {wave, deep, debug, edge: nextEdge} = next;
+  if (debug && !diagnostic) lastReport = lastTree = "";
+  const rebuild = force || !enabled || next.mode !== mode || mode === "Original";
+  const choice = rebuild || wave !== fixWave || deep !== deepWave || debug !== diagnostic ||
+    edge.style !== nextEdge.style || edge.color !== nextEdge.color || edge.minimal !== nextEdge.minimal;
+  const changed = JSON.stringify(edge) !== JSON.stringify(nextEdge);
+  savedSettings = signature;
+  tint = next.tint;
+  // A style/color choice must reach the current Island before onPrefs
+  // returns, even if no layout event follows. Only sliders can skip discovery.
+  if (!choice && attached()) {
     try {
-      for (const r of records) if (r.kind === "glass") applyTint(r, tint);
-      if (changed) editBorder(nextEdge);
-      return;
+      for (const r of records) if (r.kind === "glass" && r.live) applyTint(r, tint);
+      if (changed) { dragAt = Date.now(); editBorder(nextEdge); }
+      else paintEdges();
+      verifyEdit = true;
+      return true;
     } catch (_) { /* rebuild if an old view disappeared */ }
   }
-  generation++;
-  fading = null;
-  queued = dirty = rediscover = switching = false;
-  source = arriving = null;
-  mode = ["Liquid Glass", "Glass Lite", "Transparent"].includes(next) ? next : "Original";
+  const hint = arriving;
+  if (rebuild) {
+    generation++;
+    retryEdit = null;
+    fading = null;
+    queued = dirty = rediscover = switching = false;
+    source = arriving = null;
+  }
+  drag = null;
+  mode = next.mode;
   fixWave = wave;
   deepWave = deep;
   edge = nextEdge;
   diagnostic = debug;
   borderTimer();
-  refresh();
+  if (diagnostic) log("[T-Glass] " + (poll ? "sync " : "prefs ") + mode + " / " + edge.style + " / " + edge.color);
+  refresh(true, hint, !force);
+  verifyEdit = !force && active();
+  if (verifyEdit) waitForSurface();
+  return true;
 }
 
 function islandWindow(view) {
@@ -840,11 +912,25 @@ function layoutChanged(view) {
   if (!active()) return;
   if (view) source = view;
   if (queued) { dirty = true; return; }
+  // Check the first and settled geometry. Flexible width/height and UIKit's
+  // capsule follow intermediate frames without synchronous per-frame work.
+  if (view) {
+    const rec = findRecord(view, "glass");
+    if (rec && rec.live) {
+      busy = true;
+      try {
+        const box = view.bounds();
+        if (fits(box)) fitSurface(rec, box);
+      } catch (_) { rediscover = true; }
+      finally { busy = false; }
+    }
+  }
   queued = true;
+  queuedAt = Date.now();
   if (!switching) {
     try { repairKnown(); } catch (_) { rediscover = true; }
   }
-  const ticket = generation;
+  const ticket = ++layoutTicket;
   let attempts = 0;
   function needsDiscovery() {
     const requested = rediscover;
@@ -858,7 +944,7 @@ function layoutChanged(view) {
     } catch (_) { return true; }
   }
   function settle() {
-    if (ticket !== generation) return;
+    if (ticket !== layoutTicket || !queued) return;
     if (dirty && ++attempts < 5) {
       dirty = false;
       after(0.12, settle);
@@ -871,7 +957,7 @@ function layoutChanged(view) {
     finishHandoff();
   }
   after(0.02, () => {
-    if (ticket !== generation) return;
+    if (ticket !== layoutTicket || !queued) return;
     dirty = false;
     if (needsDiscovery()) {
       refresh(true);
@@ -893,9 +979,9 @@ function watch(name, selector, didChange) {
   } catch (_) { return false; }
 }
 
-onPrefs(configure);
-onSwitch(on => { enabled = !!on; configure(); });
-configure();
+onPrefs(() => configure());
+onSwitch(on => { enabled = !!on; configure(true); });
+configure(true);
 const followsLayout = watch(CONTAINER, "layoutSubviews", layoutChanged);
 watch(WINDOW, "setHidden:", (win, hide) => {
   if (!hide && nameOf(win) === WINDOW) handoff(win, "visible");
@@ -992,9 +1078,35 @@ for (const type of [CONTAINER, CONTENT]) {
     });
   } catch (_) {}
 }
-// Full SpringBoard discovery is expensive. Use it only as a recovery path.
-let fallbackTicks = 0;
-every(followsLayout ? 20 : 2, () => {
-  if (!enabled || mode === "Original" || queued) return;
-  refresh(followsLayout || ++fallbackTicks % 10 === 0);
+// A missed preference event or a suspended one-shot callback must not
+// leave an edit waiting for the next gesture. Check local values only on
+// normal ticks. Keep full discovery at the previous 20-second interval.
+let ticks = 0;
+every(1, () => {
+  if (!enabled || busy) return;
+  if (configure(false, true) || mode === "Original") return;
+  if (drag && Date.now() - dragAt >= 500) {
+    drag = null;
+    paintEdges();
+  }
+  if (fallbackTicket && Date.now() - fallbackTicket.at >= 500) {
+    fallbackTicket = null;
+    runFallback();
+  }
+  if (queued) {
+    if (Date.now() - queuedAt < 1000) return;
+    queued = dirty = rediscover = switching = false;
+    source = arriving = null;
+    refresh(true);
+    finishHandoff();
+    return;
+  }
+  ++ticks;
+  if (verifyEdit) {
+    // One check after an edit for a surface replaced just after onPrefs.
+    verifyEdit = false;
+    retryEdit = null;
+    refresh(true, arriving, true);
+  } else if (ticks % 20 === 0) refresh(true);
+  else if (!followsLayout && ticks % 2 === 0) refresh();
 });

@@ -73,7 +73,9 @@ class View {
   setAccessibilityElementsHidden_(b) { this.axHidden = b; }
   setAutoresizingMask_(n) { this.mask = n; }
   setClipsToBounds_(b) { this.clips = b; }
-  setFrame_(f) { this.frame = [...f]; }
+  clipsToBounds() { return this.clips; }
+  setNeedsDisplay() { this.displays = (this.displays || 0) + 1; }
+  setFrame_(f) { this.frame = [...f]; this.frameWrites = (this.frameWrites || 0) + 1; }
   setBackgroundColor_(c) { this.fill = c; }
   backgroundColor() { return this.fill; }
   contentView() { return this.children[0]; }
@@ -133,11 +135,19 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
         toString: () => 'UIExtendedGrayColorSpace ' + w + ' ' + a
       })
     },
+    UICornerConfiguration: opts.capsules ? {
+      respondsToSelector_: s => s === 'capsuleConfigurationWithMaximumRadius:',
+      capsuleConfigurationWithMaximumRadius_: max => ({ cap: max })
+    } : null,
     UIGlassEffect: opts.noGlass ? null : { effectWithStyle_: n => 'glass-' + n },
     UIVisualEffectView: { alloc: () => ({
       initWithEffect_(effect) {
         const view = new View('UIVisualEffectView', [new View('UIView')]);
         view.effect = effect;
+        if (opts.capsules) {
+          view.cornerConfiguration = () => view.config;
+          view.setCornerConfiguration_ = config => { view.config = config; };
+        }
         return view;
       }
     }) }
@@ -160,7 +170,16 @@ function fixture(mode = 'Liquid Glass', opts = {}) {
     onSwitch: fn => { session.toggle = fn; },
     onPrefs: fn => { session.change = fn; },
     every: (time, fn) => {
-      if (time === 20 || time === 2) { session.interval = time; session.tick = fn; }
+      if (time === 1) {
+        session.interval = time;
+        // Advance to the next regular layout check, or only the local watchdog.
+        session.tick = (seconds = opts.noHook ? 2 : 20) => {
+          for (let i = 0; i < seconds; ++i) {
+            session.time = (session.time || 0) + 1000;
+            fn();
+          }
+        };
+      }
       session.timers.set(time, fn);
       return () => session.timers.delete(time);
     },
@@ -476,7 +495,7 @@ test('120 layout callbacks repair known backgrounds without scanning until settl
   assert.equal(f.queue.length, 0);
   assert.equal(f.win.scans - before, 1);
   assert.equal(f.searches, 1);
-  assert.equal(f.interval, 20);
+  assert.equal(f.interval, 1);
 });
 
 test('a replaced window is discovered, stale callbacks after switch-off do nothing', () => {
@@ -499,7 +518,7 @@ test('a replaced window is discovered, stale callbacks after switch-off do nothi
 test('polling fallback recovers when layout events are unavailable', () => {
   const f = fixture('Transparent', { noHook: true });
   f.gain.hidden = false;
-  assert.equal(f.interval, 2);
+  assert.equal(f.interval, 1);
   f.tick();
   assert.equal(f.gain.hidden, true);
   assert.equal(f.searches, 1);
@@ -614,7 +633,7 @@ test('five effects plus static and disabled have their own key for 0.3 upgrades'
 test('color, width and opacity directly style the same flat border on all backgrounds', () => {
   for (const mode of ['Transparent', 'Glass Lite', 'Liquid Glass']) {
     const f = fixture(mode);
-    const surface = f.host.children[0], before = f.win.scans;
+    const surface = f.host.children[0];
     select(f, 'Tĩnh', { accent: 'Red', strength: 60, line: 2 });
     assert.deepEqual(surface.stroke, [1, 66/255, 65/255, 0.6]);
     assert.equal(surface.width, 2);
@@ -624,13 +643,15 @@ test('color, width and opacity directly style the same flat border on all backgr
       colors.add(String(surface.stroke));
     }
     assert.equal(colors.size, 9); // Music Tint without a player uses Ice
+    const before = f.win.scans, searches = f.searches;
+    assert.equal(searches, 12); // initial + Red + 10 color choices
     for (let i = 0; i < 100; ++i) {
       select(f, 'Tĩnh', { line: ((i % 6) + 1) / 2, strength: 10 + 5 * (i % 19) });
       assert.equal(surface.width, f.prefs.line);
       assert.equal(surface.stroke[3], f.prefs.strength / 100);
     }
     assert.equal(f.win.scans, before);
-    assert.equal(f.searches, 1);
+    assert.equal(f.searches, searches);
     assert.equal(surface.layers.length, 0);
     assert.equal(surface, f.host.children[0]);
     select(f, 'Tắt');
@@ -644,6 +665,7 @@ test('all five animations target the existing surface, never its content or a se
   const surface = f.host.children[0];
   surface.animations.system = {};
   for (const style of motionStyles) {
+    const searches = f.searches;
     select(f, style, { seconds: 6, line: 1.5, accent: 'Rose' });
     assert.equal(surface, f.host.children[0]);
     assert.deepEqual(Object.keys(surface.animations), ['system', 'tglass.rim']);
@@ -666,7 +688,7 @@ test('all five animations target the existing surface, never its content or a se
     }
     f.timers.get(4)();
     assert.equal(animation(surface), anim);
-    assert.equal(f.searches, 1);
+    assert.equal(f.searches, searches + 1);
     assert.equal(f.queue.length, 0);
   }
   select(f, 'Tĩnh');
@@ -692,7 +714,7 @@ test('animation compatibility path changes real border values without rescanning
     }
     assert.ok(seen.size > 2, style);
     assert.equal(f.win.scans, scans);
-    assert.equal(f.searches, 1);
+    assert.equal(f.searches, 2); // initial + style
     select(f, 'Tắt');
     while (f.queue.length) f.queue.shift().fn();
     assert.equal(v.width, 0);
@@ -812,7 +834,7 @@ test('100 animated slider events apply immediately but queue only one animation 
   assert.equal(animation(surface).key, 'borderColor');
   assert.equal(f.queue.length, 0);
   assert.equal(f.win.scans, before);
-  assert.equal(f.searches, 1);
+  assert.equal(f.searches, 2); // initial + RGB, no slider discoveries
 });
 
 test('changing style or disabling during a drag cannot restore a previous animation', () => {
@@ -900,7 +922,7 @@ test('rapid tap, back and tap coalesce discovery but each switch clears its new 
   drain(f);
   assert.equal(f.searches, before + 1);
   assert.equal(f.host.children.length, 2);
-  assert.equal(f.interval, 20);
+  assert.equal(f.interval, 1);
 });
 
 test('new window is protected before window discovery and after a stale layout callback', () => {
@@ -1090,19 +1112,23 @@ function withAlpha(view, alpha = 1) {
   return view;
 }
 
-test('a rounded Island uses its real layer with no extra views, frames, transforms or corner writes', () => {
+test('native tint follows a rounded Island and only the owned rim changes geometry', () => {
   for (const mode of ['Glass Lite', 'Transparent']) {
     const f = fixture(mode, { rounded: true });
     const host = f.host;
     assert.match(f.logs[0], /native=1/);
-    assert.deepEqual(host.children, [f.content]);
+    const rim = host.children[0];
+    assert.deepEqual(host.children, [rim, f.content]);
+    assert.equal(rim.interactive,false);
+    assert.equal(rim.fill,clear);
     assert.equal(host.fill.a, 0.25);
-    assert.equal(host.width, 1);
+    assert.equal(host.width, 0);
+    assert.equal(rim.width, 1);
     const geometry = { bounds: {}, position: {}, transform: {}, cornerRadius: {}, opacity: {} };
     Object.assign(host.animations, geometry);
-    const scans = f.win.scans;
     select(f, 'Nhịp thở', { accent: 'Mint', line: 1.5, strength: 90 });
-    const fx = animation(host);
+    const scans = f.win.scans;
+    const fx = animation(rim);
     assert.equal(fx.key, 'borderColor');
     const layout = f.hooks.get(host.type + ':layoutSubviews');
     let calls = 0;
@@ -1113,21 +1139,25 @@ test('a rounded Island uses its real layer with no extra views, frames, transfor
       assert.equal(host.frame, undefined);
       assert.equal(host.corner, radius);
       assert.equal(host.hidden, false);
-      assert.equal(animation(host), fx);
+      assert.equal(animation(rim), fx);
+      assert.equal(animation(host), undefined);
     }
     assert.equal(calls, 240);
     assert.equal(f.win.scans, scans);
     assert.equal(f.queue.length, 1);
     drain(f);
     assert.equal(f.win.scans, scans + 1);
-    assert.equal(animation(host), fx);
+    assert.deepEqual(rim.frame, host.box);
+    assert.ok(rim.frameWrites <= 3);
+    assert.equal(animation(rim), fx);
     assert.equal(host.layers.length, 0);
-    assert.deepEqual(host.children, [f.content]);
+    assert.deepEqual(host.children, [rim, f.content]);
     f.toggle(false);
     assert.deepEqual(host.animations, geometry);
     assert.equal(host.fill, black);
     assert.equal(host.width, 0);
-    assert.equal(host.stroke, null);
+    assert.equal(host.stroke, undefined);
+    assert.equal(animation(rim), undefined);
     assert.equal(host.parent, f.win);
     assert.deepEqual(host.children, [f.content]);
   }
@@ -1136,10 +1166,11 @@ test('a rounded Island uses its real layer with no extra views, frames, transfor
 test('native background and all five effects survive rapid player and idle transitions', () => {
   const f = fixture('Glass Lite', { rounded: true });
   const { host, content } = f;
+  const rim = host.children[0];
   const setter = f.hooks.get(host.type + ':setBackgroundColor:');
   for (const style of motionStyles) {
     select(f, style, { tint: 30, line: 1, strength: 100 });
-    const fx = animation(host);
+    const fx = animation(rim);
     assert.ok(fx);
     for (const active of [true, false, true, false]) {
       const ret = setActivity(f, active, () => {
@@ -1151,11 +1182,11 @@ test('native background and all five effects survive rapid player and idle trans
       assert.equal(ret, 23);
       assert.equal(host.fill.a, 0.3);
       assert.equal(content.fill, clear);
-      assert.equal(animation(host), fx);
-      assert.deepEqual(host.children, [content]);
+      assert.equal(animation(rim), fx);
+      assert.deepEqual(host.children, [rim, content]);
     }
     drain(f);
-    assert.equal(animation(host), fx);
+    assert.equal(animation(rim), fx);
   }
   f.prefs.mode = 'Original';
   f.change();
@@ -1166,19 +1197,21 @@ test('native background and all five effects survive rapid player and idle trans
 
 test('hide when empty clears only our tint and border, never the actual Island', () => {
   const f = fixture('Transparent', { rounded: true });
-  select(f, 'RGB', { minimal: true, tint: 45 });
+  const rim = select(f, 'RGB', { minimal: true, tint: 45 });
   for (const active of [false, true, false]) {
     setActivity(f, active);
     drain(f);
     assert.equal(f.host.fill === clear, !active);
-    assert.equal(f.host.width, active ? 1 : 0);
+    assert.equal(rim.width, active ? 1 : 0);
+    assert.equal(rim.hidden,!active);
+    assert.equal(f.host.width,0);
     assert.equal(f.host.hidden, false);
     assert.equal(f.host.interactive, true);
     assert.equal(f.content.hidden, false);
-    assert.equal(!!animation(f.host), active);
+    assert.equal(!!animation(rim), active);
   }
   select(f, 'Tĩnh', { minimal: false, tint: 0 });
-  assert.equal(f.host.width, 1);
+  assert.equal(rim.width, 1);
   assert.equal(f.host.fill, clear);
   f.toggle(false);
   assert.equal(f.host.fill, black);
@@ -1200,9 +1233,12 @@ test('native mode changes preserve the system fill and reuse at most one blur vi
         blur ??= host.children[0];
         assert.equal(host.children[0], blur);
       } else {
-        assert.deepEqual(host.children, [f.content]);
+        assert.equal(host.children.length,2);
+        assert.equal(host.children[0].fill,clear);
+        assert.equal(host.children[1],f.content);
         assert.equal(host.fill.a ?? 0, i * 5 / 100);
-        assert.equal(host.width, 1);
+        assert.equal(host.width, 0);
+        assert.equal(host.children[0].width,1);
       }
     }
   }
@@ -1384,7 +1420,7 @@ test('switching off mid-transition invalidates the entire repair chain', () => {
   assert.deepEqual(f.host.children, [f.content]);
 });
 
-test('Liquid Glass uses the supplied UIKit corner configuration and never writes the host geometry', () => {
+test('Liquid Glass uses an explicit safe radius without writing the host geometry', () => {
   const f = fixture('Liquid Glass', { rounded: true });
   const shape = {}, glass = f.host.children[0];
   f.host.cornerConfiguration = () => shape;
@@ -1392,7 +1428,9 @@ test('Liquid Glass uses the supplied UIKit corner configuration and never writes
   f.host.box = [0, 0, 346, 150];
   f.host.corner = 36;
   f.tick();
-  assert.equal(glass.config, shape);
+  assert.equal(glass.config, undefined);
+  assert.equal(glass.corner,36);
+  assert.equal(glass.clips,true);
   assert.equal(glass.mask, 18);
   assert.equal(f.host.corner, 36);
   assert.equal(f.host.frame, undefined);
@@ -1410,7 +1448,9 @@ test('a host that switches between flat and rounded layouts never has two visibl
     assert.equal(f.host.corner, radius);
     if (radius) {
       assert.equal(f.host.fill.a, 0.25);
-      assert.deepEqual(f.host.children, [f.content]);
+      assert.equal(f.host.children.length,2);
+      assert.equal(f.host.children[0].fill,clear);
+      assert.equal(f.host.children[1],f.content);
     } else {
       assert.equal(f.host.fill, clear);
       assert.equal(f.host.children.length, 2);
@@ -1443,4 +1483,260 @@ test('late unhide of a matched plate is corrected only while its position and co
   center.insertSubview_atIndex_(new View('UIImageView'), 0);
   drain(f);
   assert.equal(center.hidden, false);
+});
+
+// No layout, content, timer or tap between a choice and these assertions.
+test('a choice immediately paints a replaced Island even while the old window remains attached', () => {
+  for (const mode of ['Glass Lite','Transparent','Liquid Glass']) {
+    const f = fixture(mode, {rounded:true});
+    const incoming = new View(f.host.type);
+    incoming.corner = 18;
+    const next = new View(f.win.type, [incoming]);
+    f.windows.splice(0, 1, next);
+    select(f, 'RGB', {accent:'Mint', strength:95});
+    const surface = incoming.children[0];
+    assert.ok(surface && animation(surface), mode);
+    assert.equal(animation(surface).key, 'borderColor');
+    assert.deepEqual(surface.stroke, [60/255,247/255,175/255,0.95]);
+    assert.ok(surface.displays);
+    select(f, 'Nhịp đôi');
+    assert.equal(animation(surface).key, 'borderWidth');
+    select(f, 'Tắt');
+    assert.equal(surface.width, 0);
+    assert.equal(animation(surface), undefined);
+  }
+});
+
+test('a detached Liquid Glass surface is reattached immediately even on a slider change', () => {
+  const f = fixture();
+  const original = f.host.children[0];
+  original.removeFromSuperview();
+  f.prefs.tint = 55;
+  f.change();
+  assert.equal(f.host.children[0], original);
+  assert.equal(original.contentView().fill.a, 0.55);
+  assert.equal(f.host.children.length, 2);
+});
+
+test('an arbitrary system corner configuration cannot flatten Liquid Glass', () => {
+  const f = fixture('Original', {rounded:true, capsules:true});
+  const square = {cap:0};
+  f.host.cornerConfiguration = () => square;
+  f.prefs.mode = 'Liquid Glass';
+  f.change();
+  const glass = f.host.children[0];
+  assert.equal(glass.corner,18);
+  assert.ok(glass.config.cap >= 18);
+  assert.notEqual(glass.config,square);
+  glass.config = square;
+  glass.corner = 0;
+  glass.clips = false;
+  f.tick();
+  assert.equal(glass.corner,18);
+  assert.equal(glass.clips,true);
+  assert.notEqual(glass.config,square);
+  assert.equal(f.host.cornerConfiguration(),square);
+});
+
+test('all five choices paint immediately on idle and active Islands without tapping', () => {
+  for (const mode of ['Liquid Glass', 'Transparent', 'Glass Lite']) {
+    for (const playing of [true,false]) {
+      const f = fixture(mode,{rounded:true,capsules:true});
+      setActivity(f,playing);
+      drain(f);
+      const rim = f.host.children[0];
+      const draws = rim.displays;
+      const system = f.host.animations.borderWidth = {};
+      for (let i=0; i<50; ++i) {
+        const style = motionStyles[i % 5];
+        const color = i % 2 ? 'Blue' : 'Red';
+        const last = animation(rim);
+        select(f,style,{accent:color});
+        assert.notEqual(animation(rim), last);
+        assert.equal(animation(rim).key, ['Gợn sóng','Nhịp đôi'].includes(style) ? 'borderWidth' : 'borderColor');
+        assert.equal(rim.stroke[0], color === 'Red' ? 1 : 56/255);
+        assert.equal(rim.hidden,false);
+        assert.equal(rim.corner,18);
+        assert.deepEqual(f.host.children,[rim,f.content]);
+        assert.equal(f.host.animations.borderWidth, system);
+        assert.equal(f.host.width,0);
+      }
+      assert.equal(rim.displays, draws+50);
+      const searches = f.searches;
+      f.tick(1);
+      assert.equal(f.searches,searches+1);
+      f.tick(18);
+      assert.equal(f.searches,searches+1);
+      assert.equal(f.queue.length,0);
+    }
+  }
+});
+
+test('late or missing onPrefs notification recovers from local preferences without a gesture', () => {
+  const f = fixture('Transparent',{rounded:true});
+  const rim = f.host.children[0];
+  f.change(); // event arrived before the saved change
+  Object.assign(f.prefs,{rim:'Nhịp đôi', accent:'Gold', line:2, tint:45,diagnostics:true});
+  f.tick(1);
+  assert.equal(animation(rim).key,'borderWidth');
+  assert.equal(rim.width,2);
+  assert.equal(rim.stroke[1],212/255);
+  assert.equal(f.host.fill.a,0.45);
+  assert.ok(f.logs.some(x=>x.includes('sync Transparent / Nhịp đôi / Gold')));
+  Object.assign(f.prefs,{mode:'Liquid Glass',rim:'RGB'});
+  f.tick(1);
+  const glass=f.host.children[0];
+  assert.equal(glass.type,'UIVisualEffectView');
+  assert.equal(animation(glass).key,'borderColor');
+  assert.equal(glass.corner,18);
+  f.prefs.mode='Original';
+  f.tick(1);
+  assert.equal(glass.parent,null);
+  assert.equal(f.host.fill,black);
+  assert.equal(f.gain.hidden,false);
+});
+
+test('a late replacement after a successful edit gets the latest color and effect', () => {
+  const f=fixture('Liquid Glass');
+  const old=select(f,'RGB',{accent:'Red'});
+  select(f,'Nhịp đôi',{accent:'Mint'});
+  const host=new View(f.host.type);
+  const win=new View(f.win.type,[host]);
+  f.windows.splice(0,1,win);
+  f.tick(1);
+  const rim=host.children[0];
+  assert.equal(animation(rim).key,'borderWidth');
+  assert.equal(rim.stroke[0],60/255);
+  assert.equal(old.parent,null);
+  assert.equal(animation(old),undefined);
+});
+
+test('a choice while the system lists no window has bounded retries and takes only the last choice', () => {
+  const f=fixture('Glass Lite',{empty:true});
+  for (const style of motionStyles) select(f,style);
+  assert.equal(f.queue.length,1);
+  f.queue.shift().fn();
+  f.windows.push(f.win);
+  f.queue.shift().fn();
+  assert.equal(animation(f.host.children[0]).duration,0.6);
+  assert.equal(f.queue.length,0);
+  f.win.hidden=true;
+  f.windows.length=0;
+  select(f,'RGB');
+  const searches=f.searches;
+  drain(f);
+  assert.equal(f.searches,searches+3);
+  f.tick(1);
+  f.tick(14);
+  assert.equal(f.searches,searches+4);
+  select(f,'Nhịp đôi');
+  f.toggle(false);
+  f.windows.push(f.win);
+  drain(f);
+  f.tick(20);
+  assert.deepEqual(f.host.children,[f.content]);
+});
+
+test('a temporarily empty list during editing does not remove a visible Island', () => {
+  const f=fixture('Liquid Glass',{rounded:true});
+  const glass=f.host.children[0];
+  f.windows.length=0;
+  select(f,'RGB',{accent:'Blue'});
+  assert.equal(animation(glass).key,'borderColor');
+  assert.equal(glass.stroke[0],56/255);
+  assert.equal(glass.parent,f.host);
+  f.tick(1);
+  assert.equal(glass.parent,f.host);
+  f.win.hidden=true;
+  f.tick(19);
+  assert.equal(glass.parent,null);
+});
+
+test('a slider edit reaches a silently replaced window on the next check', () => {
+  const f=fixture('Liquid Glass');
+  const host=new View(f.host.type);
+  f.windows.splice(0,1,new View(f.win.type,[host]));
+  f.prefs.tint=60;
+  f.change();
+  f.tick(1);
+  assert.equal(host.children[0].contentView().fill.a,0.60);
+  assert.equal(f.host.children.length,1);
+});
+
+test('an incoming Island known only by its visible event can take a choice before enumeration', () => {
+  const f=fixture('Transparent',{rounded:true});
+  const host=new View(f.host.type);
+  const win=new View(f.win.type,[host]);
+  f.hooks.get(f.win.type+':setHidden:')(win,()=>{},false);
+  select(f,'RGB',{accent:'Rose'});
+  const rim=host.children[0];
+  assert.equal(animation(rim).key,'borderColor');
+  assert.equal(rim.stroke[1],93/255);
+  f.windows.splice(0,1,win);
+  drain(f);
+  assert.equal(host.children[0],rim);
+  assert.equal(animation(rim).key,'borderColor');
+  assert.equal(f.host.children.length,1);
+});
+
+test('lost layout and slider callbacks cannot trap a later edit or keep animation paused', () => {
+  const f=fixture('Glass Lite',{rounded:true});
+  const rim=select(f,'RGB');
+  f.hooks.get(f.host.type+':layoutSubviews')(f.host,()=>{});
+  select(f,'RGB',{strength:60});
+  const obsolete=f.queue.splice(0);
+  assert.equal(obsolete.length,2);
+  assert.equal(animation(rim),undefined);
+  f.tick(1);
+  assert.equal(animation(rim).key,'borderColor');
+  assert.equal(rim.stroke[3],0.6);
+  select(f,'Nhịp đôi',{accent:'Gold'});
+  const fx=animation(rim);
+  f.hooks.get(f.host.type+':layoutSubviews')(f.host,()=>{});
+  for (const {fn} of obsolete) fn();
+  assert.equal(f.queue.length,1);
+  drain(f);
+  assert.equal(animation(rim),fx);
+  assert.equal(fx.key,'borderWidth');
+});
+
+test('direct motion runs during layout, recovers after suspension and ignores stale callbacks', () => {
+  const f=fixture('Liquid Glass',{noAnimation:true});
+  const rim=select(f,'Nhịp đôi');
+  const stalled=f.queue.shift();
+  f.tick(1);
+  assert.equal(f.queue.length,1);
+  stalled.fn();
+  assert.equal(f.queue.length,1);
+  f.hooks.get(f.host.type+':layoutSubviews')(f.host,()=>{});
+  f.time=1250;
+  select(f,'Gợn sóng');
+  f.time=1375;
+  f.queue.shift().fn();
+  assert.ok(rim.width>1);
+  f.toggle(false);
+  drain(f);
+  assert.equal(rim.parent,null);
+});
+
+test('a reset layer, lost clipping and a hidden rim can recover with unchanged bounds', () => {
+  const f=fixture('Liquid Glass',{rounded:true,capsules:true});
+  const rim=select(f,'Nhịp đôi');
+  const fresh=new View('CALayer');
+  rim.hidden=true;
+  rim.clips=false;
+  rim.layer=()=>fresh;
+  f.tick(1);
+  assert.equal(rim.hidden,false);
+  assert.equal(rim.clips,true);
+  assert.equal(fresh.corner,18);
+  assert.equal(fresh.width,1);
+  assert.equal(animation(fresh).key,'borderWidth');
+  assert.equal(animation(rim),undefined);
+  fresh.width=0;
+  fresh.stroke=null;
+  f.prefs.tint=55;
+  f.change();
+  assert.equal(fresh.width,1);
+  assert.equal(fresh.stroke[3],0.85);
 });

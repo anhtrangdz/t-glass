@@ -8,7 +8,7 @@ const palette = {
 };
 let edge = {}, activity = null, cancelStatus = null;
 let processInfo, lightController, sampleLayer;
-let fallbackTicket = -1;
+let fallbackTicket = null;
 let drag = null;
 
 function readUI(obj, key) {
@@ -141,14 +141,14 @@ function fallbackStep(fx, now) {
 }
 
 function runFallback() {
-  if (fallbackTicket === generation || !records.some(r => r.fx && r.fx.fallback)) return;
-  const ticket = generation;
+  if (fallbackTicket?.generation === generation || !records.some(r => r.fx && r.fx.fallback)) return;
+  const ticket = { generation, at: Date.now() };
   fallbackTicket = ticket;
   after(0.125, () => {
-    if (generation !== ticket) return;
-    fallbackTicket = -1;
+    if (fallbackTicket !== ticket || generation !== ticket.generation) return;
+    fallbackTicket = null;
     if (!enabled || mode === "Original") return;
-    if (!queued && !busy) {
+    if (!busy) {
       const now = Date.now();
       for (const r of records) {
         if (!r.fx || !r.fx.fallback) continue;
@@ -164,9 +164,9 @@ function renderBorder(rec, pause) {
   const hidden = edge.minimal && activity === false;
   if (!!rec.minimal !== hidden) {
     if (rec.direct) updateNative(rec);
-    else rec.overlay.setHidden_(hidden);
     rec.minimal = hidden;
   }
+  if (!!rec.overlay.isHidden() !== hidden) rec.overlay.setHidden_(hidden);
   const expanded = rec.box[3] > 64;
   const ripple = edge.style === "Gợn sóng";
   const moving = !pause && !hidden && !["Tắt", "Tĩnh"].includes(edge.style) &&
@@ -175,7 +175,14 @@ function renderBorder(rec, pause) {
   const key = [edge.style, edge.width, edge.color, edge.alpha, edge.seconds, moving,
     hidden, ripple && expanded].join("|");
   const old = rec.fx;
-  if (old && key === old.key && same(music, old.music)) {
+  const layer = rec.overlay.layer();
+  if (old && key === old.key && same(music, old.music) && same(layer, old.layer)) {
+    // UIKit may have reset a surface without changing our preference key.
+    if (!old.fallback && (layer.borderWidth() !== old.width || !layer.borderColor())) {
+      layer.setBorderColor_(old.color.CGColor());
+      layer.setBorderWidth_(old.width);
+      readUI(rec.overlay, "setNeedsDisplay");
+    }
     if (old.native && !old.motion.once && old.layer.respondsToSelector_("animationForKey:") &&
         !old.layer.animationForKey_(ANIMATION)) {
       old.native = false;
@@ -184,12 +191,12 @@ function renderBorder(rec, pause) {
     return;
   }
   removeEdge(rec);
-  const layer = rec.overlay.layer();
   const width = hidden || edge.style === "Tắt" ? 0 : edge.width;
   const color = borderColor(music, 1);
   // Always commit the real model border first, including with motion disabled.
   layer.setBorderColor_(color.CGColor());
   layer.setBorderWidth_(width);
+  readUI(rec.overlay, "setNeedsDisplay");
   const fx = { layer, key, color, width, music };
   rec.fx = fx;
   if (!moving) return;
@@ -255,6 +262,6 @@ function borderTimer() {
     return;
   }
   if (!cancelStatus) cancelStatus = every(4, () => {
-    if (!busy && !queued && enabled && mode !== "Original") paintEdges();
+    if (!busy && enabled && mode !== "Original") paintEdges();
   });
 }

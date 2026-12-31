@@ -4,13 +4,13 @@
     {
       "id": "io.github.anhtrangdz.tglass",
       "name": "T-Glass",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "author": "anhtrangdz",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Ưu tiên chỉnh nền và viền trực tiếp trên Dynamic Island để chuyển động theo iOS. Giữ 5 hiệu ứng viền. Dành cho SE 3 đã bật Island. Cảm hứng từ mineland của Huy Nguyễn (34306).",
-      "file": "packages/io.github.anhtrangdz.tglass-0.5.0.json",
-      "sha256": "a0189bb1c8fc989dd0724ab69fd41b5283ae50fd367d1c6851997ba7688d0ccb"
+      "description": "Áp dụng kiểu viền và màu ngay khi chọn, tự tìm lại Island khi đổi cửa sổ và sửa góc vuông của Liquid Glass. Giữ 5 hiệu ứng và nền theo iOS. Cảm hứng từ mineland của Huy Nguyễn (34306).",
+      "file": "packages/io.github.anhtrangdz.tglass-0.5.1.json",
+      "sha256": "bd57afa5e586c058b919063ac5edc93016be501268c16cebf1f9a0dd04a2fb5e"
     }
   ]
 }
