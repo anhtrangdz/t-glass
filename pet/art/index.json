@@ -1,0 +1,74 @@
+[
+  {
+    "name": "Momo",
+    "action": "Bắn tim",
+    "file": "A.png",
+    "cols": 12,
+    "rows": 13,
+    "frames": 156,
+    "duration": 6.5
+  },
+  {
+    "name": "Yuki",
+    "action": "Xích đu trăng",
+    "file": "B.png",
+    "cols": 12,
+    "rows": 15,
+    "frames": 173,
+    "duration": 7.2
+  },
+  {
+    "name": "Mực",
+    "action": "Vờn sao",
+    "file": "C.png",
+    "cols": 12,
+    "rows": 11,
+    "frames": 127,
+    "duration": 5.3
+  },
+  {
+    "name": "Mầm",
+    "action": "Thổi bong bóng",
+    "file": "D.png",
+    "cols": 12,
+    "rows": 13,
+    "frames": 146,
+    "duration": 6.1
+  },
+  {
+    "name": "Nagi",
+    "action": "Phiêu theo nhạc",
+    "file": "E.png",
+    "cols": 12,
+    "rows": 10,
+    "frames": 120,
+    "duration": 5
+  },
+  {
+    "name": "Bơ",
+    "action": "Xích đu hoa",
+    "file": "F.png",
+    "cols": 12,
+    "rows": 12,
+    "frames": 137,
+    "duration": 5.7
+  },
+  {
+    "name": "Yoru",
+    "action": "Cưỡi chổi",
+    "file": "G.png",
+    "cols": 12,
+    "rows": 14,
+    "frames": 168,
+    "duration": 7
+  },
+  {
+    "name": "Bông",
+    "action": "Ngủ trên mây",
+    "file": "H.png",
+    "cols": 12,
+    "rows": 18,
+    "frames": 216,
+    "duration": 9
+  }
+]

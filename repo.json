@@ -11,6 +11,17 @@
       "description": "Sửa lỗi Original hiện thêm viên đen giữa trình phát nhạc nhỏ và lớn. Giữ nền iOS và viền của khung ngoài. Tắt viền để trở về giao diện gốc. Tham khảo Mineland của Huy Nguyễn (34306).",
       "file": "packages/io.github.anhtrangdz.tglass-0.7.1.json",
       "sha256": "454ad80285d58c700198c06b052cc071b1e31defa293bf00f2c9abfaf5256964"
+    },
+    {
+      "id": "io.github.anhtrangdz.tpet",
+      "name": "T-Pet",
+      "version": "0.1.0",
+      "author": "anhtrangdz",
+      "section": "Status Bar",
+      "only": "bar",
+      "description": "8 nhân vật pixel dưới Dynamic Island, từ Momo bắn tim đến Yuki ngồi xích đu. Chọn một nhân vật, chỉnh cỡ và tốc độ. Dùng riêng hoặc cùng T-Glass. Cần có Dynamic Island đang hoạt động.",
+      "file": "packages/io.github.anhtrangdz.tpet-0.1.0.json",
+      "sha256": "a51935cbe40d86983f226dad0cf0b89e5287606b25b73a6ab13d03d0cc837cfa"
     }
   ]
 }

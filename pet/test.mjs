@@ -1,0 +1,185 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {inflateSync,crc32} from 'node:zlib';
+import {runInNewContext} from 'node:vm';
+const read=path=>readFileSync(new URL(path,import.meta.url));
+const entry=JSON.parse(read('../repo.json')).packages.find(p=>p.id.endsWith('.tpet'));
+const raw=read('../'+entry.file), pkg=JSON.parse(raw);
+const sheets=JSON.parse(pkg.script.split(';\n')[0].slice('const sheets='.length));
+const options=pkg.prefs[0].options;
+test('catalog and selected release exactly match all eight original assets',()=>{
+  assert.equal(createHash('sha256').update(raw).digest('hex'),entry.sha256);
+  assert.equal(sheets.length,8);
+  assert.deepEqual(sheets.map(a=>a.name),options);
+  assert.equal(new Set(options).size,8);
+  const {script,...config}=pkg;
+  assert.deepEqual(config,JSON.parse(read('manifest.json')));
+  assert.equal(script.split(';\n').slice(1).join(';\n'),read('tweak.js').toString().replaceAll('\r\n','\n'));
+});
+for(const a of sheets)test(a.name+' has transparent, correctly bounded and varied PNG frames',()=>{
+  const png=Buffer.from(a.png,'base64');
+  assert.deepEqual(png,read('art/'+a.file));
+  const chunks={};
+  for(let n=8;n<png.length;){
+    const len=png.readUInt32BE(n),end=n+8+len;
+    assert.equal(crc32(png.subarray(n+4,end)),png.readUInt32BE(end));
+    chunks[png.toString('ascii',n+4,n+8)]=png.subarray(n+8,end);
+    n=end+4;
+  }
+  assert.equal(chunks.tRNS[0],0);
+  const bytes=inflateSync(chunks.IDAT),pitch=a.cols*96+1,unique=new Set();
+  assert.equal(bytes.length,pitch*a.rows*72);
+  for(let j=0;j<a.cols*a.rows;j++){
+    const start=Math.floor(j/a.cols)*72*pitch+j%a.cols*96+1;
+    const frame=Buffer.concat(Array.from({length:72},(_,y)=>bytes.subarray(start+y*pitch,start+y*pitch+96)));
+    if(j>=a.frames){assert.ok(frame.every(v=>v===0));continue}
+    assert.ok(frame.filter(n=>n).length>350);
+    assert.ok(frame.filter(n=>!n).length>3000);
+    assert.ok(frame.every(n=>n<chunks.tRNS.length));
+    unique.add(createHash('sha256').update(frame).digest('hex'));
+  }
+  assert.ok(unique.size>=25);
+});
+const WIN='SBSystemApertureWindow',HOST='SBSystemApertureContainerView',KEY='tpet.frames';
+class View{
+  constructor(kind,frame=[0,0,375,667]){
+    this.kind=kind;this.frame=frame;this.children=[];this.hidden=false;
+    this.opacity=1;this.writes=0;this.reads=0;this.anims={};
+  }
+  class(){return this.kind} isEqual_(v){return this===v}
+  initWithFrame_(frame){this.frame=frame;return this}
+  tag(){return this.id||0} setTag_(t){this.id=t}
+  layer(){return this} bounds(){return [0,0,...this.frame.slice(2)]}
+  convertRect_toView_(){return this.frame}
+  isHidden(){return this.hidden} setHidden_(v){this.hidden=v}
+  setOpaque_(v){this.opaque=v} setBackgroundColor_(v){this.bg=v}
+  alpha(){return this.opacity} setContentMode_(v){this.mode=v}
+  respondsToSelector_(sel){return typeof this[sel.replaceAll(':','_')]==='function'}
+  call(key){return this[key]()}
+  setFrame_(v){this.frame=Array.from(v);this.writes++}
+  setUserInteractionEnabled_(on){this.interactive=on}
+  setAccessibilityElementsHidden_(on){this.ax=on}
+  setClipsToBounds_(on){this.clip=on} clipsToBounds(){return !!this.clip}
+  subviews(){this.reads++;return this.children.slice()}
+  superview(){return this.parent}
+  window(){return this.kind===WIN?this:this.parent?.window()}
+  removeFromSuperview(){if(this.parent)this.parent.children=this.parent.children.filter(v=>v!==this);this.parent=null}
+  addSubview_(v){v.removeFromSuperview();this.children.push(v);v.parent=this}
+  setImage_(v){this.image=v}
+  setMinificationFilter_(v){this.filter=v}
+  addAnimation_forKey_(a,k){this.anims[k]=a}
+  removeAnimationForKey_(k){delete this.anims[k]}
+  animationForKey_(k){return this.anims[k]}
+}
+function fixture({prefs={},native=true,empty=false,fail=false}={}){
+  const win=new View(WIN),host=new View(HOST,[126.5,8,122,36]);win.addSubview_(host);
+  const f={win,host,windows:empty?[]:[win],time:0,screen:true,low:false,queue:[],logs:[],hooks:{},decodes:0,scans:0,
+    prefs:{...Object.fromEntries(pkg.prefs.filter(p=>p.key).map(p=>[p.key,p.default])),...prefs}};
+  const kit=values=>({...values,respondsToSelector_(k){return k in values},call(k){return values[k]()}});
+  const classes={
+    [WIN]:{},[HOST]:{},
+    SBBacklightController:kit({sharedInstance:()=>kit({screenIsOn:()=>f.screen})}),
+    NSProcessInfo:kit({processInfo:()=>kit({isLowPowerModeEnabled:()=>f.low})}),
+    NSData:{alloc:()=>({initWithBase64EncodedString_options_(data){f.decodes++;return fail?null:data}})},
+    UIImage:{imageWithData_:data=>sheets.find(a=>a.png===data)?.name},
+    UIColor:{clearColor:()=>null},UIView:{alloc:()=>new View('UIView')},UIImageView:{alloc:()=>new View('UIImageView')},
+    CAAnimationGroup:native?{animation:()=>({setRepeatCount_(v){this.repeat=v},setDuration_(v){this.duration=v},setAnimations_(v){this.tracks=v}})}:null,
+    CAKeyframeAnimation:{animationWithKeyPath_:path=>({path,setCalculationMode_(v){this.mode=v},setValues_(v){this.values=v},setDuration_(v){this.duration=v}})}
+  };
+  runInNewContext(pkg.script,{device:{width:375,height:667,scale:2},Date:{now:()=>f.time},cls:name=>classes[name],
+    views:name=>{assert.equal(name,WIN);f.scans++;return f.windows},pref:k=>f.prefs[k],log:s=>f.logs.push(s),
+    onPrefs:fn=>f.change=fn,onSwitch:fn=>f.toggle=fn,whenGone:(v,s,n)=>f.undo=[v,s,n],
+    after:(t,cb)=>f.queue.push(cb),every:(t,cb)=>{f.tick=(ms=250)=>{f.time+=ms;cb()}},
+    hook:(name,sel,fn)=>f.hooks[name+sel]=fn});
+  f.root=()=>f.windows.flatMap(w=>w.children).find(v=>v.id===0x54504554);
+  f.sheet=()=>f.root().children[0];
+  f.animation=()=>f.sheet().anims[KEY];
+  return f;
+}
+test('a single transparent, noninteractive view below the Island, no native style changes',()=>{
+  const f=fixture(),v=f.root();
+  assert.ok(v,f.logs.join());
+  assert.deepEqual(v.frame,[167.5,44,40,30]);
+  assert.equal(v.clip,true);assert.equal(v.hidden,false);
+  for(const part of [v,f.sheet()]){
+    assert.equal(part.interactive,false);assert.equal(part.opaque,false);assert.equal(part.ax,true);
+  }
+  assert.equal(f.sheet().filter,'nearest');
+  assert.equal(f.host.children.length,0);assert.equal(f.host.writes,0);
+  assert.deepEqual(f.undo,[v,'setHidden:',1]);
+});
+test('all eight choices decode one at a time with exactly synchronized tracks inside each sheet',()=>{
+  const f=fixture(),root=f.root();
+  for(const a of [...sheets,...sheets]){
+    f.prefs.pet=a.name;f.change();
+    assert.equal(f.root(),root);assert.equal(f.win.children.length,2);
+    assert.equal(f.sheet().image,a.name);
+    const anim=f.animation(),[x,y]=anim.tracks;
+    assert.equal(anim.duration,a.duration);
+    assert.deepEqual([x.path,y.path],['position.x','position.y']);
+    assert.equal(x.mode,'discrete');assert.equal(y.mode,'discrete');
+    assert.equal(x.values.length,a.frames);assert.equal(y.values.length,a.frames);
+    for(let j=0;j<a.frames;j++){
+      assert.equal(x.values[j],40*(a.cols/2-j%a.cols));
+      assert.equal(y.values[j],30*(a.rows/2-Math.floor(j/a.cols)));
+    }
+  }
+  assert.equal(f.decodes,16);
+});
+test('moving the pet does not decode again or restart the animation, bounds stay onscreen',()=>{
+  const f=fixture(),a=f.animation();f.host.frame=[0,6,82,36];
+  Object.assign(f.prefs,{offset:-100,gap:4});f.change();
+  assert.deepEqual(f.root().frame,[0,46,40,30]);assert.equal(f.animation(),a);
+  f.host.frame=[290,6,82,36];f.prefs.offset=100;f.change();
+  assert.equal(f.root().frame[0],335);f.prefs.size=48;f.change();
+  assert.equal(f.root().frame[2],64);assert.equal(f.decodes,1);
+  f.prefs.motion='Nhanh';f.change();assert.equal(f.animation().duration,6.5/1.25);
+});
+test('compact and expanded music handoff, both windows alive, hide and restore only one pet',()=>{
+  const f=fixture(),old=f.root(),w=new View(WIN),player=new View(HOST,[15,9,345,160]);
+  w.addSubview_(player);f.windows.push(w);
+  const hook=f.hooks[HOST+'didMoveToSuperview'];
+  for(let j=0;j<100;j++) assert.equal(hook(player,()=>17),17);
+  assert.equal(f.queue.length,1);f.queue.shift()();assert.ok(old.hidden);
+  assert.equal(f.animation(),undefined);
+  f.prefs.hideExpanded=false;f.change();assert.equal(f.root(),old);
+  assert.equal(old.parent,w);assert.equal(old.frame[1],169);
+  player.frame=[70,9,235,38];f.tick();assert.equal(old.frame[1],47);
+  w.hidden=true;f.tick();assert.equal(old.parent,f.win);assert.equal(w.children.length,1);
+  assert.equal(f.decodes,1);
+});
+test('screen off, battery saving, static preference and uninstallation',()=>{
+  const f=fixture();f.low=true;f.tick(1000);assert.equal(f.animation(),undefined);
+  f.prefs.economy=false;f.change();assert.ok(f.animation());
+  f.screen=0;f.tick(1100);assert.equal(f.root().hidden,true);assert.equal(f.animation(),undefined);
+  f.screen=true;f.tick(1100);assert.equal(f.root().hidden,false);
+  f.prefs.motion='Tĩnh';f.change();assert.equal(f.animation(),undefined);
+  const view=f.sheet();f.toggle(false);assert.equal(view.image,null);assert.equal(f.root(),undefined);
+  f.toggle(true);assert.equal(f.win.children.length,2);
+});
+test('watchdog repairs missed prefs, replaced host, lost animation and removed pet without polling the whole tree',()=>{
+  const f=fixture(),first=f.root(),a=f.animation();
+  for(let i=0;i<12;i++)f.tick();
+  assert.equal(f.scans,1);assert.equal(f.sheet().writes,1);
+  f.sheet().anims={};f.tick(1000);assert.notEqual(f.animation(),a);
+  f.prefs.pet='Bơ';f.tick(2000);assert.equal(f.sheet().image,'Bơ');
+  first.removeFromSuperview();f.tick();assert.equal(f.root(),first);
+  f.host.removeFromSuperview();f.win.addSubview_(new View(HOST,[36,10,200,38]));f.tick(1000);
+  assert.equal(f.root().frame[1],48);
+});
+test('fallback uses a single live job and cancels work on switch off',()=>{
+  const f=fixture({native:false});assert.equal(f.queue.length,1);
+  f.time=125;f.queue.shift()();assert.ok(f.sheet().frame[0]<0);
+  f.prefs.pet='Yuki';f.change();const v=f.sheet(),writes=v.writes;
+  f.queue.shift()();assert.equal(v.writes,writes);
+  f.toggle(false);f.queue.shift()();assert.equal(f.queue.length,0);assert.equal(v.writes,writes);
+});
+test('no Island, late window, clipped host and failed decode do not modify native UI',()=>{
+  const f=fixture({empty:true});assert.equal(f.decodes,0);
+  f.win.frame[3]=50;f.win.clip=true;f.windows.push(f.win);f.tick(1700);assert.equal(f.root(),undefined);
+  f.win.frame[3]=667;f.tick();assert.ok(f.root());
+  const bad=fixture({fail:true});for(let i=0;i<15;i++)bad.tick();
+  assert.equal(bad.decodes,1);assert.equal(bad.win.children.length,1);assert.equal(bad.host.writes,0);
+});
