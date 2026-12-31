@@ -58,7 +58,9 @@ try{
   const assets=[];
   for(let i=0;i<5;i++){
     const {meta,data}=await page.evaluate(i=>{
-      const orbit=i===1||i===4,width=orbit?360:i===0?240:304,height=orbit?164:84;
+      // Keep both orbit textures below 2048 px per side. Render directly
+      // from the animation, retaining all frames and the original layout.
+      const orbit=i===1||i===4,width=orbit?240:i===0?240:304,height=orbit?110:84;
       const cols=8,rows=15,frames=120,duration=5;
       const canvas=make(width*cols,height*rows);
       g=canvas.getContext('2d',{willReadFrequently:true});
@@ -67,7 +69,9 @@ try{
         const x=n%cols*width,y=Math.floor(n/cols)*height;
         g.save();
         g.beginPath();g.rect(x,y,width,height);g.clip();
-        g.translate(x+width/2,y+(orbit?50:-34));
+        g.translate(x+width/2,y);
+        if(orbit)g.scale(width/360,height/164);
+        g.translate(0,orbit?50:-34);
         scenes[i](n/24,244,68,true);
         if(orbit){
           g.globalCompositeOperation='destination-out';
@@ -84,11 +88,12 @@ try{
       let data='';
       for(let j=0;j<rgba.length;j+=16384)data+=String.fromCharCode(...rgba.subarray(j,j+16384));
       const meta={name:set[i][0],file:'goku-'+(i+1)+'.png',cols,rows,frames,duration,width,height,orbit,
+        ...(i===0?{loopStart:61,loopEnd:94}:{}),
         poster:Math.round([2.8,.9,1.65,2.5,2.28][i]*24)};
       return {meta,data:btoa(data)};
     },i);
     const png=indexed(meta.width*meta.cols,meta.height*meta.rows,quantize(Buffer.from(data,'base64')));
-    writeFileSync(file(meta.file),png);
+    if(meta.orbit || !process.argv.includes('--orbit-only'))writeFileSync(file(meta.file),png);
     assets.push(meta);
     console.log(meta.name,png.length);
   }

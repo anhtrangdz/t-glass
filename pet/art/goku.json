@@ -9,6 +9,8 @@
     "width": 240,
     "height": 84,
     "orbit": false,
+    "loopStart": 61,
+    "loopEnd": 94,
     "poster": 67
   },
   {
@@ -18,8 +20,8 @@
     "rows": 15,
     "frames": 120,
     "duration": 5,
-    "width": 360,
-    "height": 164,
+    "width": 240,
+    "height": 110,
     "orbit": true,
     "poster": 22
   },
@@ -54,8 +56,8 @@
     "rows": 15,
     "frames": 120,
     "duration": 5,
-    "width": 360,
-    "height": 164,
+    "width": 240,
+    "height": 110,
     "orbit": true,
     "poster": 55
   }

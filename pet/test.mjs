@@ -19,8 +19,7 @@ test('all downloads fit the jinsb byte limits including embedded art and metadat
     assert.equal(createHash('sha256').update(data).digest('hex'),p.sha256);
   }
 });
-test('0.2.1 retains every frame, palette, alpha value and timing from 0.2.0',()=>{
-  if(entry.version!=='0.2.1')return;
+test('retains all regular artwork and timing, compact orbits retain the same frame count',()=>{
   const old=JSON.parse(read('../packages/'+entry.id+'-0.2.0.json'));
   const before=JSON.parse(old.script.split(';\n')[0].slice('const sheets='.length));
   assert.equal(before.length,sheets.length);
@@ -36,8 +35,15 @@ test('0.2.1 retains every frame, palette, alpha value and timing from 0.2.0',()=
   }
   for(const [i,{png,...meta}] of sheets.entries()){
     const {png:prior,...originalMeta}=before[i];
-    assert.deepEqual(meta,originalMeta);
-    assert.equal(fingerprint(png),fingerprint(prior),meta.name);
+    const {loopStart,loopEnd,...layout}=meta;
+    if(meta.orbit){
+      assert.deepEqual(layout,{...originalMeta,width:240,height:110});
+      assert.ok(meta.width*meta.cols<=2048 && meta.height*meta.rows<=2048);
+      assert.ok(png.length<prior.length && png.length<310000);
+    }else{
+      assert.deepEqual(layout,originalMeta);
+      assert.equal(fingerprint(png),fingerprint(prior),meta.name);
+    }
   }
 });
 test('catalog, legacy choices and all five Goku scenes match this release',()=>{
@@ -72,8 +78,9 @@ for(const a of sheets)test(a.name+' has transparent, correctly bounded and varie
     for(const n of frame)if(n)visible++;
     assert.ok(visible>350,a.name+' '+j+' visible '+visible);
     assert.ok(frame.length-visible>3000);
-    if(a.orbit)for(let y=18;y<82;y++){
-      assert.ok(frame.subarray(y*w+w/2-87,y*w+w/2+87).every(n=>!n));
+    if(a.orbit)for(let y=Math.ceil(18*h/164);y<Math.floor(82*h/164);y++){
+      const radius=Math.floor(87*w/360);
+      assert.ok(frame.subarray(y*w+w/2-radius,y*w+w/2+radius).every(n=>!n));
     }
     assert.ok(frame.every(n=>n<chunks.tRNS.length));
     unique.add(createHash('sha256').update(frame).digest('hex'));
@@ -104,6 +111,12 @@ class View{
   subviews(){this.reads++;return this.children.slice()}
   superview(){return this.parent}
   window(){return this.kind===WIN?this:this.parent?.window()}
+  windowScene(){return this.scene}
+  initWithWindowScene_(v){this.scene=v;return this}
+  setWindowScene_(v){this.scene=v}
+  setRootViewController_(v){this.controller=v}
+  setWindowLevel_(v){this.level=v}
+  convertRect_toWindow_(v){return [v[0]+this.frame[0],v[1]+this.frame[1],v[2],v[3]]}
   removeFromSuperview(){if(this.parent)this.parent.children=this.parent.children.filter(v=>v!==this);this.parent=null}
   addSubview_(v){v.removeFromSuperview();this.children.push(v);v.parent=this}
   setImage_(v){this.image=v}
@@ -119,6 +132,8 @@ function fixture({prefs={},native=true,empty=false,fail=false}={}){
   const kit=values=>({...values,respondsToSelector_(k){return k in values},call(k){return values[k]()}});
   const classes={
     [WIN]:{},[HOST]:{},
+    UIWindow:{alloc:()=>f.overlay=new View('UIWindow')},
+    UIViewController:{alloc:()=>({init:()=>({view:()=>new View('UIView')})})},
     SBBacklightController:kit({sharedInstance:()=>kit({screenIsOn:()=>f.screen})}),
     NSProcessInfo:kit({processInfo:()=>kit({isLowPowerModeEnabled:()=>f.low})}),
     NSData:{alloc:()=>({initWithBase64EncodedString_options_(data){f.decodes++;return fail?null:data}})},
@@ -175,8 +190,8 @@ test('Goku upgrades with a default scene and switches in place, including revers
     assert.equal(f.root(),root);assert.equal(f.win.children.length,2);
     assert.equal(f.sheet().image,a.name);
     const anim=f.animation(),[x,y,w,h]=root.frame;
-    assert.equal(anim.duration,5);
-    assert.equal(anim.tracks[0].values.length,120);
+    assert.equal(anim.duration,5*((a.loopStart||120)/120));
+    assert.equal(anim.tracks[0].values.length,a.loopStart||120);
     assert.ok(Math.abs(x+w/2-187.5)<=.25);
     assert.equal(y,a.orbit?0:44);
     assert.equal(h,a.orbit?87:42);
@@ -190,6 +205,84 @@ test('Goku upgrades with a default scene and switches in place, including revers
   assert.equal(f.decodes,6);
   f.prefs.pet='Momo';f.change();
   assert.equal(root.transform[0],1);assert.deepEqual(root.frame,[167.5,44,40,30]);
+});
+test('one transformation, then only silver aura poses despite lock, geometry and speed edits',()=>{
+  const f=fixture({prefs:{pet:'Goku',goku:'Thức tỉnh'}});
+  const intro=f.animation();
+  assert.equal(intro.repeat,1);
+  assert.equal(intro.tracks[0].values.length,61);
+  f.tick(1000);f.prefs.zoom=120;f.change();
+  assert.equal(f.animation().tracks[0].values.length,37);
+  function aura(){
+    const {tracks,repeat}=f.animation(),[,,w,h]=f.root().frame;
+    assert.ok(repeat>1);
+    const cells=tracks[0].values.map((v,i)=>Math.round(4-v/w)+8*Math.round(7.5-tracks[1].values[i]/h));
+    assert.deepEqual(Array.from(cells),Array.from({length:33},(_,j)=>61+j));
+  }
+  f.tick(1600);aura();
+  f.tick(60000);aura();
+  f.screen=false;f.tick(1000);f.screen=true;f.tick(1000);aura();
+  Object.assign(f.prefs,{motion:'Nhanh',anchor:'Gần pin',zoom:150});f.change();aura();
+  f.sheet().anims={};f.tick(1000);aura();
+  f.low=true;f.tick(1000);assert.equal(f.animation(),undefined);
+  f.low=false;f.tick(1000);aura();
+  f.prefs.goku='Truy đuổi';f.change();
+  for(const cb of f.queue.splice(0))cb();
+  assert.equal(f.sheet().image,'Truy đuổi');
+  f.prefs.goku='Thức tỉnh';f.change();assert.equal(f.animation().repeat,1);
+});
+test('fallback animation never returns to the intro after awakening',()=>{
+  const f=fixture({native:false,prefs:{pet:'Goku',goku:'Thức tỉnh'}});
+  f.tick(2700);
+  for(let j=0;j<40;j++){
+    f.time+=100;
+    for(const cb of f.queue.splice(0))cb();
+    const [,,w,h]=f.root().frame,[x,y]=f.sheet().frame;
+    const n=-x/w-y/h*8;
+    assert.ok(n>=61 && n<94);
+  }
+});
+for(const g of ['Truy đuổi','Bộc phát khí']){
+  test(g+' fits short clipped windows, switches to a full scene and cleans up',()=>{
+    const f=fixture({prefs:{pet:'Goku',goku:g}});
+    const root=f.root();
+    f.win.frame=[0,0,375,64];f.win.clip=true;f.tick();
+    assert.ok(!root.hidden);assert.ok(root.frame[1]+root.frame[3]<=64);
+    f.win.scene={};f.tick();
+    assert.equal(root.parent,f.overlay);assert.equal(f.overlay.interactive,false);
+    assert.equal(f.overlay.hidden,false);assert.equal(root.frame[3],87);
+    assert.equal(root.children[0].image,g);
+    f.screen=false;f.tick(1000);assert.ok(f.overlay.hidden);
+    f.screen=true;f.tick(1000);assert.ok(!f.overlay.hidden);
+    f.prefs.anchor='Toàn màn hình';f.prefs.y=100;f.change();
+    assert.equal(root.frame[1]+root.frame[3],667);
+    f.toggle(false);assert.ok(f.overlay.hidden);
+    assert.equal(f.overlay.scene,null);assert.equal(root.parent,null);
+  });
+}
+test('X and Y reach all four corners for every pet and scene, Z fits the screen',()=>{
+  const f=fixture();
+  for(const a of sheets){
+    Object.assign(f.prefs,{pet:a.width?'Goku':a.name,goku:a.name,anchor:'Toàn màn hình',zoom:200,size:48});
+    f.change();const anim=f.animation(),d=f.decodes;
+    for(const x of [-100,0,100])for(const y of [-100,0,100]){
+      Object.assign(f.prefs,{x,y});f.change();
+      const [left,top,w,h]=f.root().frame;
+      assert.ok(w>0 && h>0 && left>=0 && top>=0 && left+w<=375 && top+h<=667);
+      assert.ok(Math.abs(left-(375-w)*(x+100)/200)<=.25);
+      assert.ok(Math.abs(top-(667-h)*(y+100)/200)<=.25);
+      assert.equal(f.animation(),anim);assert.equal(f.decodes,d);
+    }
+    f.prefs.zoom=50;f.change();assert.notEqual(f.animation(),anim);assert.equal(f.decodes,d);
+  }
+});
+test('signal and battery presets stay at screen edges during expanded playback',()=>{
+  const f=fixture({prefs:{anchor:'Gần cột sóng',offset:100,gap:25}});
+  assert.deepEqual(f.root().frame,[6,22,40,30]);
+  f.prefs.anchor='Gần pin';f.change();assert.deepEqual(f.root().frame,[329,22,40,30]);
+  f.host.frame=[15,9,345,160];f.tick();
+  assert.equal(f.root().hidden,false);assert.deepEqual(f.root().frame,[329,22,40,30]);
+  f.win.frame=[0,0,667,375];f.tick();assert.deepEqual(f.root().frame,[621,22,40,30]);
 });
 test('orbit ignores old slider offsets, follows music bounds and pauses while expanded',()=>{
   const f=fixture({prefs:{pet:'Goku',goku:'Truy đuổi',gap:32,offset:100,size:48}});

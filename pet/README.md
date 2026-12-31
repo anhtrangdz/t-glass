@@ -1,19 +1,25 @@
-# T-Pet 0.2.1
+# T-Pet 0.3.0
 
-Bản 0.2.1 sửa lỗi tải gói quá lớn của 0.2.0 bằng cách nén lại ảnh PNG, giữ nguyên tất cả khung hình và tốc độ. Gói mới có dung lượng 2.004.578 byte, dưới [giới hạn 2 MiB của jinsb](https://github.com/34306/jinsb/blob/4f10e29bcc2f01d9b9ec2c1f642d7ed1fdfc5758/jinsb/Sources.m#L9).
+Bản 0.3.0 thêm điều khiển vị trí cho tất cả nhân vật, giữ Goku ở dạng tóc bạc sau khi thức tỉnh và giảm kích thước ảnh Truy đuổi, Bộc phát khí từ 2880 × 2460 xuống 1920 × 1650 pixel. Cả hai cảnh vẫn có 120 khung hình. Trình đóng gói kiểm tra [giới hạn tải 2 MiB của jinsb](https://github.com/34306/jinsb/blob/4f10e29bcc2f01d9b9ec2c1f642d7ed1fdfc5758/jinsb/Sources.m#L9).
 
 T-Pet thêm 5 cảnh Goku vào bộ 8 nhân vật pixel. Gói chạy độc lập, có thể dùng cùng T-Glass 0.7.1 và dựa trên [giao diện JavaScript của jinsb](https://github.com/34306/jinsb/blob/main/source_template/README.md) của Huy Nguyễn (34306). Sprite Goku Ultra Instinct do **que- / qsab101 (DeviantArt)** thực hiện, theo ghi công trên bộ hình người dùng cung cấp.
 
 ## Cài đặt
 
 1. Bật sẵn Dynamic Island. Mở [nguồn T-Glass](https://raw.githubusercontent.com/anhtrangdz/t-glass/main/repo.json) trong Sources của jinsb và làm mới danh sách.
-2. Tìm gói **T-Pet**, kiểm tra phiên bản **0.2.1** và chọn **Update** nếu đã cài hoặc **Install** khi cài lần đầu. Bật gói và nhấn **Insert**. Nếu một phiên cũ chưa nhận gói mới, mở lại jinsb rồi nhấn **Insert**.
+2. Tìm gói **T-Pet**, kiểm tra phiên bản **0.3.0** và chọn **Update** nếu đã cài hoặc **Install** khi cài lần đầu. Bật gói và nhấn **Insert**. Nếu một phiên cũ chưa nhận gói mới, mở lại jinsb rồi nhấn **Insert**.
 3. Chọn **Nhân vật** trong T-Pet. Mặc định là Momo, cao 30 pt, ở giữa sát mép dưới. Trên SE 3 có thể giảm còn 24–28 pt để tránh hàng biểu tượng đầu tiên. T-Pet cho phép thao tác chạm đi qua nhân vật.
 4. Chọn **Êm**, **Bình thường**, **Nhanh** hoặc **Tĩnh**. Tắt T-Pet để gỡ nhân vật. Gói không đổi nền hay viền Island.
 
+## Vị trí
+
+Chọn **Gần cột sóng** để đặt pet sát bên trái hoặc **Gần pin** để đặt sát bên phải, ngay dưới thanh trạng thái. Đây là các vị trí đặt sẵn. Nếu đã di chuyển cột sóng bằng tweak khác, bạn có thể căn lại bằng X và Y.
+
+Chọn **Toàn màn hình** để bắt đầu từ tâm. X đi từ trái (−100) sang phải (+100), Y từ trên (−100) xuống dưới (+100). Giá trị 0 giữ vị trí đã chọn trên từng trục. Z chỉnh độ phóng đại từ 50% đến 200%. T-Pet giới hạn kích thước theo phần màn hình khả dụng để tránh cắt ảnh. Khi dùng các vị trí này, pet vẫn hiện lúc mở rộng nhạc và có thể che nội dung. Pet cho phép thao tác chạm đi qua.
+
 ## Chọn Goku
 
-Trong **Nhân vật**, chọn **Goku** rồi mở **Hiệu ứng Goku**. Mặc định là **Kamehameha**. Dùng **Đổi chiều Goku** để đảo hướng. Mỗi cảnh lặp sau 5 giây ở tốc độ bình thường.
+Trong **Nhân vật**, chọn **Goku** rồi mở **Hiệu ứng Goku**. Mặc định là **Kamehameha**. Dùng **Đổi chiều Goku** để đảo hướng. Thức tỉnh chạy một lần rồi lặp hào quang tóc bạc. Đổi sang cảnh khác và quay lại để xem lại màn biến hình. Bốn cảnh còn lại lặp sau 5 giây ở tốc độ bình thường.
 
 | Cảnh | Vị trí |
 | --- | --- |
@@ -23,7 +29,7 @@ Trong **Nhân vật**, chọn **Goku** rồi mở **Hiệu ứng Goku**. Mặc �
 | Kamehameha | Tụ khí và bắn chưởng từ bên này sang bên kia |
 | Bộc phát khí | Sóng năng lượng từ phía dưới lan lên hai bên |
 
-Truy đuổi và Bộc phát khí tự căn theo khung Island thu gọn. Ba thanh chỉnh chiều cao, dịch ngang và khoảng cách chỉ áp dụng khi cảnh nằm bên dưới. Khi khung nhạc mở rộng, mặc định T-Pet ẩn đi. Nếu tắt tùy chọn ẩn, cả cảnh sẽ nằm dưới khung nhạc.
+Để Truy đuổi và Bộc phát khí chạy sát viền, chọn **Dynamic Island**, đặt X và Y về 0, Z về 100%. Khi chọn vị trí khác, cả quỹ đạo sẽ đi theo pet. Ở chế độ Dynamic Island, tùy chọn ẩn khi mở rộng nhạc được bật mặc định. Nếu tắt tùy chọn này, cả cảnh sẽ nằm dưới khung nhạc.
 
 ## Tám nhân vật cũ
 
@@ -44,7 +50,7 @@ Mở tệp [preview.html](preview.html) đã tải về bằng trình duyệt đ
 
 Đây là bản thử nghiệm trên mô phỏng, chưa đo độ mượt hay mức dùng pin trên SE 3 thật. Core Animation chạy chuỗi ảnh ở khoảng 24 khung/giây khi chọn **Bình thường**. Nếu cầu nối không hỗ trợ nhóm hoạt ảnh, gói thử cập nhật ở 10 khung/giây. Gói dùng ảnh tĩnh khi nhận trạng thái nguồn điện thấp và dừng chuyển động khi nhận trạng thái màn hình tắt. Mặc định nhân vật ẩn khi khung Island cao hơn 64 pt.
 
-Nếu không thấy nhân vật, bật **Ghi log chẩn đoán**. Dòng `[T-Pet] waiting for Island` cho biết gói chưa tìm được khung phù hợp. Dòng `window clips pet` cho biết thiếu chỗ bên dưới trong cửa sổ hiển thị. Thử giảm chiều cao và khoảng cách. Gói không thay đổi vùng cắt của cửa sổ hệ thống.
+Nếu không thấy nhân vật, bật **Ghi log chẩn đoán**. Dòng `[T-Pet] waiting for Island` cho biết gói chưa tìm được khung phù hợp. Dòng `window clips pet` cho biết thiếu chỗ bên dưới trong cửa sổ hiển thị. Thử giảm chiều cao và khoảng cách. Nếu cửa sổ Island quá hẹp, T-Pet thử dùng cửa sổ trong suốt cùng cảnh, không nhận chạm. Nếu hệ thống không cho phép, phạm vi di chuyển giới hạn trong cửa sổ hiện có. Gói vẫn cần tìm thấy Island đang hoạt động.
 
 ## Tạo lại và kiểm tra
 

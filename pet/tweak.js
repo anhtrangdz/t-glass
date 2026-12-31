@@ -18,9 +18,12 @@ function number(key,lo,hi,def){
 function settings(){
   const speed={"Êm":.75,"Bình thường":1,"Nhanh":1.25,"Tĩnh":0}[pref("motion")];
   const pet=pref("pet"),goku=pet==="Goku",choice=goku?pref("goku"):pet;
+  const anchor=Math.max(0,["Dynamic Island","Gần cột sóng","Gần pin","Toàn màn hình"].indexOf(pref("anchor")));
   const selected=sheets.findIndex(a=>a.name===choice && !!a.width===goku);
   return {index:selected>=0?selected:goku?sheets.findIndex(a=>a.name==="Kamehameha"):0,
     mirror:goku && !!pref("mirror"),
+    anchor,x:number("x",-100,100,0)/100,y:number("y",-100,100,0)/100,
+    zoom:number("zoom",50,200,100)/100,
     speed:typeof speed==="number"?speed:1, size:number("size",18,48,30),
     offset:number("offset",-100,100,0),gap:number("gap",0,32,0),
     hide:pref("hideExpanded")!==false,economy:pref("economy")!==false,
@@ -29,6 +32,7 @@ function settings(){
 let cfg=settings(), enabled=true, busy=false, ui=null, hosts=[], rediscover=true;
 let lastScan=-Infinity,lastPrefs=-Infinity,lastPower=-Infinity,screen=true,low=false;
 let backlight,processInfo,lastLog="",pending=false,frameJob=null,retryAt=0;
+let awakening=null,extra=null,extraRetry=0;
 function report(msg,force=false){
   if ((cfg.debug || force) && msg!==lastLog) {log("[T-Pet] "+msg);lastLog=msg}
 }
@@ -46,11 +50,13 @@ function stop(){
   ui.motion=null;
 }
 function hide(){
+  if(extra && extra.visible){extra.win.setHidden_(true);extra.visible=false}
   if (!ui) return;
   if (ui.motion!==null) stop();
   if (ui.shown) {ui.root.setHidden_(true);ui.shown=false}
 }
 function release(){
+  closeSurface();
   if (!ui) return;
   const old=ui;
   try {hide()} finally {
@@ -94,8 +100,8 @@ function placeFrame(a,w,h,n){
 }
 // Two discrete tracks in the same group advance together. The sheet never
 // moves through intermediate cells, even when wrapping from one row to another.
-function animate(a,w,h,speed){
-  const duration=a.duration/speed;
+function animate(a,w,h,speed,first,end,once){
+  const duration=a.duration*((end-first)/a.frames)/speed;
   function track(axis,values){
     const f=cls("CAKeyframeAnimation").animationWithKeyPath_("position."+axis);
     f.setValues_(values);
@@ -104,26 +110,28 @@ function animate(a,w,h,speed){
     return f;
   }
   const xs=[],ys=[];
-  for(let n=0;n<a.frames;n++){
+  for(let n=first;n<end;n++){
     xs.push((a.cols/2-n%a.cols)*w);
     ys.push((a.rows/2-Math.floor(n/a.cols))*h);
   }
   const group=cls("CAAnimationGroup").animation();
   group.setAnimations_([track("x",xs),track("y",ys)]);
   group.setDuration_(duration);
-  group.setRepeatCount_(1000000);
+  group.setRepeatCount_(once?1:1000000);
   ui.sheet.layer().addAnimation_forKey_(group,KEY);
   ui.native=true;
 }
 // A bounded compatibility path for bridges without CAAnimationGroup.
 // Schedule only one callback at a time, cancelled by a token on every edit.
-function fallback(a,w,h,speed){
+function fallback(a,w,h,speed,first,end,once){
   const job={at:Date.now(),last:Date.now()};
   frameJob=job;
   function step(){
     if(job!==frameJob || !ui || !enabled || !ui.shown || !screen)return;
     const now=Date.now();
-    const n=Math.floor((now-job.at)*speed*a.frames/(a.duration*1000))%a.frames;
+    const elapsed=Math.max(0,Math.floor((now-job.at)*speed*a.frames/(a.duration*1000)));
+    if(once && elapsed>=end-first){refresh();return}
+    const n=first+elapsed%(end-first);
     job.last=now;
     try {placeFrame(a,w,h,Math.max(n,0))} catch (_) {rediscover=true;return}
     after(.1,step);
@@ -132,9 +140,22 @@ function fallback(a,w,h,speed){
 }
 function playback(w,h,verify){
   const a=sheets[ui.index],speed=cfg.economy&&low?0:cfg.speed;
-  const key=[ui.index,w,h,speed].join("/");
+  // Only the aura loops. Remember elapsed intro frames across geometry changes,
+  // lost animations, expanded music, and screen sleep.
+  let first=0,end=a.frames,once=false;
+  if(a.loopStart){
+    const now=Date.now();
+    if(!awakening)awakening={at:now,progress:0,speed};
+    const advance=Math.max(0,now-awakening.at)*awakening.speed*a.frames/(a.duration*1000);
+    awakening.progress=speed?Math.min(a.loopStart,awakening.progress+advance):a.loopStart;
+    awakening.at=now;awakening.speed=speed;
+    once=awakening.progress<a.loopStart;
+    first=Math.floor(awakening.progress);
+    end=once?a.loopStart:a.loopEnd;
+  }
+  const key=[ui.index,w,h,speed,once].join("/");
   if (ui.motion===key){
-    if (frameJob && Date.now()-frameJob.last>750) return fallback(a,w,h,speed);
+    if (frameJob && Date.now()-frameJob.last>750) return fallback(a,w,h,speed,first,end,once);
     if(!verify || !ui.native)return;
     const layer=ui.sheet.layer();
     if(!layer.respondsToSelector_("animationForKey:") || layer.animationForKey_(KEY))return;
@@ -142,12 +163,23 @@ function playback(w,h,verify){
     ui.misses++;
   } else ui.misses=0;
   stop();
-  placeFrame(a,w,h,speed?0:a.poster||0);
+  // Leave a silver pose underneath the one-shot animation while waiting
+  // for the next refresh. Never flash the first, dark-haired frame.
+  placeFrame(a,w,h,speed?(once?a.loopStart:first):a.poster||0);
   if(speed){
     try {
       if(ui.misses>1)throw Error("animation removed");
-      animate(a,w,h,speed);
-    } catch (_) {fallback(a,w,h,speed)}
+      animate(a,w,h,speed,first,end,once);
+    } catch (_) {
+      placeFrame(a,w,h,first);
+      fallback(a,w,h,speed,first,end,once);
+    }
+    if(once){
+      const state=awakening;
+      after((end-awakening.progress)*a.duration/a.frames/speed+.005,()=>{
+        if(enabled && state===awakening && ui?.motion===key)refresh();
+      });
+    }
   }
   ui.motion=key;
   report(a.name+" "+w+"x"+h+" "+(ui.native?"Core Animation":frameJob?"10 fps":"static"));
@@ -190,22 +222,82 @@ function target(){
   }
   return best;
 }
+function closeSurface(){
+  if(!extra)return;
+  const old=extra.win;extra=null;
+  old.setHidden_(true);
+  try{old.setWindowScene_(null)}catch(_){}
+}
+// A short status window can clip the whole orbit. Only in that case use
+// a non-key, touch-through window in the same scene. Never resize the host.
+function surface(t,needed){
+  if(!needed){closeSurface();return t}
+  if(Date.now()<extraRetry)return t;
+  try{
+    const scene=optional(t.win,"windowScene");
+    if(!scene || !cls("UIWindow"))return t;
+    if(extra && !same(extra.owner,t.win))closeSurface();
+    if(!extra){
+      const win=cls("UIWindow").alloc().initWithWindowScene_(scene);
+      if(!win)throw Error("window");
+      extra={win,owner:t.win,visible:false};
+      win.setUserInteractionEnabled_(false);
+      win.setOpaque_(false);
+      win.setBackgroundColor_(cls("UIColor").clearColor());
+      const controller=cls("UIViewController").alloc().init();
+      controller.view().setBackgroundColor_(cls("UIColor").clearColor());
+      win.setRootViewController_(controller);
+      win.setWindowLevel_((Number(optional(t.win,"windowLevel"))||0)+1);
+      whenGone(win,"setHidden:",1);
+    }
+    const win=extra.win,bounds=win.bounds();
+    if(!bounds || bounds[2]<t.bounds[2] || bounds[3]<t.bounds[3])throw Error("bounds");
+    const box=t.win.convertRect_toWindow_(t.box,win);
+    if(!box || !box.every(Number.isFinite))throw Error("coordinates");
+    return {win,box,bounds};
+  }catch(_){
+    closeSurface();extraRetry=Date.now()+10000;
+    report("using available window "+t.bounds[2]+"x"+t.bounds[3]);
+    return t;
+  }
+}
+function shift(v,start,room,delta){
+  const at=clamp(v-start,0,room);
+  return align(start+at+delta*(delta<0?at:room-at));
+}
 function draw(t,verify){
-  const {win,box:[x,y,w,h],bounds:[left,top,bw,bh]}=t;
-  if(cfg.hide && h>64){hide();report("expanded");return}
-  const a=sheets[cfg.index], orbit=a.orbit && h<=64 && w>=h;
-  const height=orbit?align(h*a.height/68):align(cfg.size*(a.height||72)/(a.width?60:72));
-  const width=orbit?align(Math.min(bw,w*a.width/244)):align(height*(a.width||96)/(a.height||72));
-  const bottom=orbit?align(Math.max(top,y-h*16/68)):align(y+h+cfg.gap);
-  if(bw<width || bottom<top || (bottom+height>top+bh && win.clipsToBounds())){
+  if(cfg.hide && t.box[3]>64 && !cfg.anchor){hide();report("expanded");return}
+  const a=sheets[cfg.index],orbit=a.orbit && !cfg.anchor && t.box[3]<=64 && t.box[2]>=t.box[3];
+  const detached=cfg.anchor!==0 || !!cfg.x || !!cfg.y;
+  const short=t.bounds[3]<Math.min(device.width,device.height) || t.bounds[2]<Math.min(device.width,device.height);
+  const needsRoom=orbit && (t.box[3]*164/68>t.bounds[3] || t.box[2]*360/244>t.bounds[2]);
+  const {win,box:[x,y,w,h],bounds:[left,top,bw,bh]}=surface(t,short && (detached || needsRoom));
+  if(bw<1 || bh<1){hide();return}
+  // Geometry uses design units, independent of the resolution of each PNG.
+  const side=cfg.anchor===1 || cfg.anchor===2;
+  let height=orbit?h*164/68:cfg.size*(a.orbit?164/60:a.width?84/60:1);
+  let width=orbit?w*360/244:height*(a.orbit?360/164:a.width?a.width/a.height:4/3);
+  const factor=Math.min(cfg.zoom*(side?Math.min(1,bw*.26/width):1),bw/width,bh/height);
+  height=align(height*factor);width=align(width*factor);
+  let px=x+(w-width)/2+(orbit?0:cfg.offset),py=orbit?y+h/2-height*50/164:y+h+cfg.gap;
+  if(side){
+    px=cfg.anchor===1?left+6:left+bw-width-6;
+    py=top+Math.max(20,Number(optional(win,"safeAreaInsets")?.[0])||0)+2;
+  }else if(cfg.anchor===3){
+    px=left+(bw-width)/2;py=top+(bh-height)/2;
+  }
+  if(!detached && !orbit && (py<top || (py+height>top+bh && win.clipsToBounds()))){
     hide();report("window clips pet "+bw+"x"+bh);return;
   }
-  const frame=[align(clamp(x+w/2-width/2+(orbit?0:cfg.offset),left,left+bw-width)),bottom,width,height];
+  const frame=[shift(px,left,bw-width,cfg.x),shift(py,top,bh-height,cfg.y),width,height];
   if(!ui)make();
   if(ui.index!==cfg.index)load(cfg.index);
   if(!same(ui.root.superview(),win)){
     hide();
     win.addSubview_(ui.root);
+  }
+  if(extra && same(win,extra.win) && (!extra.visible || (verify && win.isHidden()))){
+    win.setHidden_(false);extra.visible=true;
   }
   const moved=!ui.frame || frame.some((v,i)=>v!==ui.frame[i]);
   if(ui.mirrored && (moved || !cfg.mirror)){
@@ -233,7 +325,11 @@ function refresh(force=false){
     const verify=force || now-lastPower>=950;
     if(verify){power();lastPower=now}
     if(!screen){hide();rediscover=true;return}
-    if(force || now-lastPrefs>=1500){cfg=settings();lastPrefs=now}
+    if(force || now-lastPrefs>=1500){
+      const next=settings();
+      if(next.index!==cfg.index)awakening=null;
+      cfg=next;lastPrefs=now;
+    }
     if(rediscover || now-lastScan>=(hosts.length?6000:1500))discover(now);
     let current=target();
     if(!current && hosts.length && now-lastScan>600){discover(now);current=target()}
@@ -259,7 +355,7 @@ for(const [name,sel] of [[HOST,"didMoveToSuperview"],[WINDOW,"didAddSubview:"],[
 onPrefs(()=>refresh(true));
 onSwitch(on=>{
   enabled=!!on;
-  if(!enabled){hosts=[];release();return}
+  if(!enabled){hosts=[];awakening=null;release();return}
   rediscover=true;refresh(true);
 });
 every(.25,()=>refresh());
