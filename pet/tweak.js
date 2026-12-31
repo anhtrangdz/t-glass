@@ -1,4 +1,4 @@
-// T-Pet. The builder prepends eight transparent, indexed PNG sprite sheets.
+// T-Pet. Transparent indexed PNG animations. Goku sprites by que- / qsab101.
 // Only the selected sheet is decoded. Never change UIKit's Island views.
 const WINDOW="SBSystemApertureWindow", HOST="SBSystemApertureContainerView";
 const TAG=0x54504554, KEY="tpet.frames";
@@ -17,7 +17,10 @@ function number(key,lo,hi,def){
 }
 function settings(){
   const speed={"Êm":.75,"Bình thường":1,"Nhanh":1.25,"Tĩnh":0}[pref("motion")];
-  return {index:Math.max(0,sheets.findIndex(s=>s.name===pref("pet"))),
+  const pet=pref("pet"),goku=pet==="Goku",choice=goku?pref("goku"):pet;
+  const selected=sheets.findIndex(a=>a.name===choice && !!a.width===goku);
+  return {index:selected>=0?selected:goku?sheets.findIndex(a=>a.name==="Kamehameha"):0,
+    mirror:goku && !!pref("mirror"),
     speed:typeof speed==="number"?speed:1, size:number("size",18,48,30),
     offset:number("offset",-100,100,0),gap:number("gap",0,32,0),
     hide:pref("hideExpanded")!==false,economy:pref("economy")!==false,
@@ -139,7 +142,7 @@ function playback(w,h,verify){
     ui.misses++;
   } else ui.misses=0;
   stop();
-  placeFrame(a,w,h,0);
+  placeFrame(a,w,h,speed?0:a.poster||0);
   if(speed){
     try {
       if(ui.misses>1)throw Error("animation removed");
@@ -190,21 +193,32 @@ function target(){
 function draw(t,verify){
   const {win,box:[x,y,w,h],bounds:[left,top,bw,bh]}=t;
   if(cfg.hide && h>64){hide();report("expanded");return}
-  const height=align(cfg.size), width=align(height*4/3);
-  const bottom=align(y+h+cfg.gap);
+  const a=sheets[cfg.index], orbit=a.orbit && h<=64 && w>=h;
+  const height=orbit?align(h*a.height/68):align(cfg.size*(a.height||72)/(a.width?60:72));
+  const width=orbit?align(Math.min(bw,w*a.width/244)):align(height*(a.width||96)/(a.height||72));
+  const bottom=orbit?align(Math.max(top,y-h*16/68)):align(y+h+cfg.gap);
   if(bw<width || bottom<top || (bottom+height>top+bh && win.clipsToBounds())){
     hide();report("window clips pet "+bw+"x"+bh);return;
   }
-  const frame=[align(clamp(x+w/2-width/2+cfg.offset,left,left+bw-width)),bottom,width,height];
+  const frame=[align(clamp(x+w/2-width/2+(orbit?0:cfg.offset),left,left+bw-width)),bottom,width,height];
   if(!ui)make();
   if(ui.index!==cfg.index)load(cfg.index);
   if(!same(ui.root.superview(),win)){
     hide();
     win.addSubview_(ui.root);
   }
-  if(!ui.frame || frame.some((v,i)=>v!==ui.frame[i])){
+  const moved=!ui.frame || frame.some((v,i)=>v!==ui.frame[i]);
+  if(ui.mirrored && (moved || !cfg.mirror)){
+    ui.root.setTransform_([1,0,0,1,0,0]);
+    ui.mirrored=false;
+  }
+  if(moved){
     ui.root.setFrame_(frame);
     ui.frame=frame;
+  }
+  if(cfg.mirror && !ui.mirrored && ui.root.respondsToSelector_("setTransform:")){
+    ui.root.setTransform_([-1,0,0,1,0,0]);
+    ui.mirrored=true;
   }
   if(!ui.shown || (verify && ui.root.isHidden())){ui.root.setHidden_(false);ui.shown=true}
   playback(width,height,verify);

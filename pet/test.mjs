@@ -9,11 +9,13 @@ const entry=JSON.parse(read('../repo.json')).packages.find(p=>p.id.endsWith('.tp
 const raw=read('../'+entry.file), pkg=JSON.parse(raw);
 const sheets=JSON.parse(pkg.script.split(';\n')[0].slice('const sheets='.length));
 const options=pkg.prefs[0].options;
-test('catalog and selected release exactly match all eight original assets',()=>{
+const original=sheets.slice(0,8),goku=sheets.slice(8);
+test('catalog, legacy choices and all five Goku scenes match this release',()=>{
   assert.equal(createHash('sha256').update(raw).digest('hex'),entry.sha256);
-  assert.equal(sheets.length,8);
-  assert.deepEqual(sheets.map(a=>a.name),options);
-  assert.equal(new Set(options).size,8);
+  assert.equal(sheets.length,13);
+  assert.deepEqual([...original.map(a=>a.name),'Goku'],options);
+  assert.deepEqual(goku.map(a=>a.name),pkg.prefs.find(p=>p.key==='goku').options);
+  assert.equal(new Set(options).size,9);
   const {script,...config}=pkg;
   assert.deepEqual(config,JSON.parse(read('manifest.json')));
   assert.equal(script.split(';\n').slice(1).join(';\n'),read('tweak.js').toString().replaceAll('\r\n','\n'));
@@ -29,14 +31,20 @@ for(const a of sheets)test(a.name+' has transparent, correctly bounded and varie
     n=end+4;
   }
   assert.equal(chunks.tRNS[0],0);
-  const bytes=inflateSync(chunks.IDAT),pitch=a.cols*96+1,unique=new Set();
-  assert.equal(bytes.length,pitch*a.rows*72);
+  const w=a.width||96,h=a.height||72;
+  const bytes=inflateSync(chunks.IDAT),pitch=a.cols*w+1,unique=new Set();
+  assert.equal(bytes.length,pitch*a.rows*h);
   for(let j=0;j<a.cols*a.rows;j++){
-    const start=Math.floor(j/a.cols)*72*pitch+j%a.cols*96+1;
-    const frame=Buffer.concat(Array.from({length:72},(_,y)=>bytes.subarray(start+y*pitch,start+y*pitch+96)));
+    const start=Math.floor(j/a.cols)*h*pitch+j%a.cols*w+1;
+    const frame=Buffer.concat(Array.from({length:h},(_,y)=>bytes.subarray(start+y*pitch,start+y*pitch+w)));
     if(j>=a.frames){assert.ok(frame.every(v=>v===0));continue}
-    assert.ok(frame.filter(n=>n).length>350);
-    assert.ok(frame.filter(n=>!n).length>3000);
+    let visible=0;
+    for(const n of frame)if(n)visible++;
+    assert.ok(visible>350,a.name+' '+j+' visible '+visible);
+    assert.ok(frame.length-visible>3000);
+    if(a.orbit)for(let y=18;y<82;y++){
+      assert.ok(frame.subarray(y*w+w/2-87,y*w+w/2+87).every(n=>!n));
+    }
     assert.ok(frame.every(n=>n<chunks.tRNS.length));
     unique.add(createHash('sha256').update(frame).digest('hex'));
   }
@@ -59,6 +67,7 @@ class View{
   respondsToSelector_(sel){return typeof this[sel.replaceAll(':','_')]==='function'}
   call(key){return this[key]()}
   setFrame_(v){this.frame=Array.from(v);this.writes++}
+  setTransform_(v){this.transform=Array.from(v)}
   setUserInteractionEnabled_(on){this.interactive=on}
   setAccessibilityElementsHidden_(on){this.ax=on}
   setClipsToBounds_(on){this.clip=on} clipsToBounds(){return !!this.clip}
@@ -112,7 +121,7 @@ test('a single transparent, noninteractive view below the Island, no native styl
 });
 test('all eight choices decode one at a time with exactly synchronized tracks inside each sheet',()=>{
   const f=fixture(),root=f.root();
-  for(const a of [...sheets,...sheets]){
+  for(const a of [...original,...original]){
     f.prefs.pet=a.name;f.change();
     assert.equal(f.root(),root);assert.equal(f.win.children.length,2);
     assert.equal(f.sheet().image,a.name);
@@ -127,6 +136,41 @@ test('all eight choices decode one at a time with exactly synchronized tracks in
     }
   }
   assert.equal(f.decodes,16);
+});
+test('Goku upgrades with a default scene and switches in place, including reverse and low power',()=>{
+  const f=fixture({prefs:{pet:'Goku',goku:undefined}}),root=f.root();
+  assert.equal(f.sheet().image,'Kamehameha');
+  for(const a of goku){
+    f.prefs.goku=a.name;f.change();
+    assert.equal(f.root(),root);assert.equal(f.win.children.length,2);
+    assert.equal(f.sheet().image,a.name);
+    const anim=f.animation(),[x,y,w,h]=root.frame;
+    assert.equal(anim.duration,5);
+    assert.equal(anim.tracks[0].values.length,120);
+    assert.ok(Math.abs(x+w/2-187.5)<=.25);
+    assert.equal(y,a.orbit?0:44);
+    assert.equal(h,a.orbit?87:42);
+    f.prefs.mirror=true;f.change();
+    assert.equal(root.transform[0],-1);
+    assert.equal(f.animation(),anim);
+    f.low=true;f.tick(1000);assert.equal(f.animation(),undefined);
+    assert.equal(f.sheet().frame[1],-Math.floor(a.poster/a.cols)*h);
+    f.low=false;f.tick(1000);assert.ok(f.animation());
+  }
+  assert.equal(f.decodes,6);
+  f.prefs.pet='Momo';f.change();
+  assert.equal(root.transform[0],1);assert.deepEqual(root.frame,[167.5,44,40,30]);
+});
+test('orbit ignores old slider offsets, follows music bounds and pauses while expanded',()=>{
+  const f=fixture({prefs:{pet:'Goku',goku:'Truy đuổi',gap:32,offset:100,size:48}});
+  const first=f.root().frame;
+  f.host.frame=[90.5,10,194,34];f.tick();
+  const [x,y,w,h]=f.root().frame;
+  assert.ok(w>first[2]);assert.equal(y,2);assert.equal(h,82);
+  assert.ok(Math.abs(x+w/2-187.5)<=.25);
+  f.host.frame=[15,9,345,160];f.tick();assert.ok(f.root().hidden);
+  f.host.frame=[126.5,8,122,36];f.tick();
+  assert.deepEqual(f.root().frame,first);assert.ok(f.animation());assert.equal(f.decodes,1);
 });
 test('moving the pet does not decode again or restart the animation, bounds stay onscreen',()=>{
   const f=fixture(),a=f.animation();f.host.frame=[0,6,82,36];

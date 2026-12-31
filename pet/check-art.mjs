@@ -29,6 +29,6 @@ try{
       }
     }
     return count;
-  },sheets);
+  },sheets.slice(0,8));
   console.log('Exact matches:',count);
 }finally{await browser.close()}

@@ -1,0 +1,62 @@
+[
+  {
+    "name": "Thức tỉnh",
+    "file": "goku-1.png",
+    "cols": 8,
+    "rows": 15,
+    "frames": 120,
+    "duration": 5,
+    "width": 240,
+    "height": 84,
+    "orbit": false,
+    "poster": 67
+  },
+  {
+    "name": "Truy đuổi",
+    "file": "goku-2.png",
+    "cols": 8,
+    "rows": 15,
+    "frames": 120,
+    "duration": 5,
+    "width": 360,
+    "height": 164,
+    "orbit": true,
+    "poster": 22
+  },
+  {
+    "name": "Thuấn di",
+    "file": "goku-3.png",
+    "cols": 8,
+    "rows": 15,
+    "frames": 120,
+    "duration": 5,
+    "width": 304,
+    "height": 84,
+    "orbit": false,
+    "poster": 40
+  },
+  {
+    "name": "Kamehameha",
+    "file": "goku-4.png",
+    "cols": 8,
+    "rows": 15,
+    "frames": 120,
+    "duration": 5,
+    "width": 304,
+    "height": 84,
+    "orbit": false,
+    "poster": 60
+  },
+  {
+    "name": "Bộc phát khí",
+    "file": "goku-5.png",
+    "cols": 8,
+    "rows": 15,
+    "frames": 120,
+    "duration": 5,
+    "width": 360,
+    "height": 164,
+    "orbit": true,
+    "poster": 55
+  }
+]

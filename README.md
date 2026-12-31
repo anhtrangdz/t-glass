@@ -1,6 +1,6 @@
 # T-Glass 0.7.1 cho jinsb
 
-Nguồn này cũng có **[T-Pet 0.1.0](pet/README.md)**, gói riêng gồm tám nhân vật pixel dưới Dynamic Island. Làm mới **Sources**, tìm **T-Pet** và chọn **Install**. T-Glass giữ nguyên phiên bản 0.7.1.
+Nguồn này cũng có **[T-Pet 0.2.0](pet/README.md)** với 8 nhân vật cũ và 5 hiệu ứng Goku. Làm mới **Sources**, tìm **T-Pet**, chọn **Update** hoặc **Install**, rồi chọn **Nhân vật → Goku**. T-Glass giữ nguyên phiên bản 0.7.1.
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 

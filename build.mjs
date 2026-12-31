@@ -16,14 +16,17 @@ const file = 'packages/' + meta.id + '-' + meta.version + '.json';
 const sha256 = createHash('sha256').update(pkg).digest('hex');
 const repo = { name: 'T-Glass · anhtrangdz', packages: [{ ...meta, file, sha256 }] };
 const {prefs:petPrefs,...petMeta}=JSON.parse(read('pet/manifest.json'));
-const sheets=JSON.parse(read('pet/art/index.json')).map(a=>{
+const original=JSON.parse(read('pet/art/index.json'));
+const goku=JSON.parse(read('pet/art/goku.json'));
+assert.deepEqual([...original.map(a=>a.name),'Goku'],petPrefs[0].options);
+assert.deepEqual(goku.map(a=>a.name),petPrefs.find(p=>p.key==='goku').options);
+const sheets=[...original,...goku].map(a=>{
   const png=readFileSync(join(root,'pet/art',a.file));
-  assert.equal(png.readUInt32BE(16),96*a.cols);
-  assert.equal(png.readUInt32BE(20),72*a.rows);
+  assert.equal(png.readUInt32BE(16),(a.width||96)*a.cols);
+  assert.equal(png.readUInt32BE(20),(a.height||72)*a.rows);
   assert.ok(a.frames<=a.cols*a.rows && a.frames>(a.rows-1)*a.cols);
   return {...a,png:png.toString('base64')};
 });
-assert.deepEqual(sheets.map(a=>a.name),petPrefs[0].options);
 const petScript='const sheets='+JSON.stringify(sheets)+';\n'+read('pet/tweak.js');
 new Script(petScript,{filename:'t-pet.js'});
 const petPkg=encode({...petMeta,prefs:petPrefs,script:petScript});

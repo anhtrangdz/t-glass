@@ -1,18 +1,20 @@
 {
   "id": "io.github.anhtrangdz.tpet",
   "name": "T-Pet",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "8 nhân vật pixel dưới Dynamic Island, từ Momo bắn tim đến Yuki ngồi xích đu. Chọn một nhân vật, chỉnh cỡ và tốc độ. Dùng riêng hoặc cùng T-Glass. Cần có Dynamic Island đang hoạt động.",
+  "description": "Thêm Goku với 5 hiệu ứng dưới và quanh Dynamic Island, giữ 8 nhân vật cũ. Dùng riêng hoặc cùng T-Glass. Cần có Dynamic Island đang hoạt động. Sprite Goku của que- / qsab101.",
   "prefs": [
     {
       "kind": "choice", "key": "pet", "title": "Nhân vật",
-      "options": ["Momo", "Yuki", "Mực", "Mầm", "Nagi", "Bơ", "Yoru", "Bông"],
+      "options": ["Momo", "Yuki", "Mực", "Mầm", "Nagi", "Bơ", "Yoru", "Bông", "Goku"],
       "default": "Momo"
     },
-    {"kind":"note","title":"Momo bắn tim · Yuki đu dưới trăng · Mực vờn sao · Mầm thổi bóng · Nagi nghe nhạc · Bơ đu giữa hoa · Yoru cưỡi chổi · Bông ngủ trên mây."},
+    {"kind":"choice","key":"goku","title":"Hiệu ứng Goku","options":["Thức tỉnh","Truy đuổi","Thuấn di","Kamehameha","Bộc phát khí"],"default":"Kamehameha"},
+    {"kind":"switch","key":"mirror","title":"Đổi chiều Goku","default":false},
+    {"kind":"note","title":"Chọn Goku để dùng 5 hiệu ứng. Truy đuổi và Bộc phát khí tự căn theo viền Island khi thu gọn. Các thanh chỉnh bên dưới dành cho cảnh dưới Island."},
     {"kind":"choice","key":"motion","title":"Chuyển động","options":["Êm","Bình thường","Nhanh","Tĩnh"],"default":"Bình thường"},
     {"kind":"slider","key":"size","title":"Chiều cao (pt)","min":18,"max":48,"step":1,"default":30},
     {"kind":"slider","key":"offset","title":"Dịch ngang (pt)","min":-100,"max":100,"step":1,"default":0},
@@ -20,6 +22,6 @@
     {"kind":"switch","key":"hideExpanded","title":"Ẩn khi Island mở rộng","default":true},
     {"kind":"switch","key":"economy","title":"Dùng ảnh tĩnh khi nguồn điện thấp","default":true},
     {"kind":"switch","key":"diagnostics","title":"Ghi log chẩn đoán","default":false},
-    {"kind":"note","title":"Nhân vật không nhận chạm. Nếu che biểu tượng trên SE 3, giảm chiều cao xuống 24–28 pt và đưa dịch ngang về 0. Nagi nhảy theo hoạt ảnh có sẵn."}
+    {"kind":"note","title":"Nhân vật không nhận chạm. Nếu che biểu tượng trên SE 3, giảm chiều cao xuống 24–28 pt và đưa dịch ngang về 0. Nagi nhảy theo hoạt ảnh có sẵn. Sprite Goku của que- / qsab101 (DeviantArt)."}
   ]
 }
