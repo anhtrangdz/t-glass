@@ -1,12 +1,14 @@
 # T-Glass 0.8.2 cho jinsb
 
-Nguồn này cũng có **[T-Pet 0.3.2](pet/README.md)**, **T-Orbit 0.2.1** và **T-Lumi 0.1.0**.
+Nguồn này cũng có **[T-Pet 0.3.2](pet/README.md)**, **T-Orbit 0.2.1** và **T-Lumi 0.1.1**.
 
 ## Hiệu ứng quanh Dynamic Island
 
-Làm mới **Sources**. Chọn **Update** để cập nhật T-Orbit hoặc **Install** để thêm T-Lumi. Chỉ bật một trong hai gói hiệu ứng để tránh hai lớp chạy chồng nhau, sau đó nhấn **Insert**. Bạn có thể giữ cả hai gói trên máy.
+Làm mới **Sources**. Chọn **Update** nếu đã cài gói hoặc **Install** nếu cài lần đầu. Chỉ bật một trong hai gói hiệu ứng để tránh hai lớp chạy chồng nhau, sau đó nhấn **Insert**. Bạn có thể giữ cả hai gói trên máy.
 
-### T-Lumi 0.1.0
+### T-Lumi 0.1.1
+
+Bản 0.1.1 sửa lỗi nạp ảnh của cả ba mẫu. Bản 0.1.0 dùng một ảnh lớn cho mỗi mẫu, vượt giới hạn 256 KiB cho mỗi lần truyền trực tiếp `NSData` trong [Bridge.m của jinsb](https://github.com/34306/jinsb/blob/HEAD/jinsb/Bridge.m#L420-L429). Mỗi mẫu nay dùng bốn ảnh nhỏ trong cùng một khung chuyển động. Chạy `node orbit/verify.mjs` sau khi đóng gói để kiểm tra ảnh và so từng khung với bản 0.1.0.
 
 Chọn **Hoa vũ** để xem hoa hồng và trắng nở theo nhịp, thả cánh trên hai vệt sáng ngắn. **Trăng ngọc** có trăng khuyết vàng, sao và giọt pha lê xanh. **Điệp mộng** có hai đôi bướm xanh tím vỗ cánh xen kẽ những đoạn lượn.
 

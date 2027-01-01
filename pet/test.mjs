@@ -54,7 +54,7 @@ test('catalog, legacy choices and all five Goku scenes match this release',()=>{
   assert.equal(new Set(options).size,9);
   const {script,...config}=pkg;
   assert.deepEqual(config,JSON.parse(read('manifest.json')));
-  const runtime=['setup.js','../sprites.js','tweak.js'].map(file=>read(file).toString().replaceAll('\r\n','\n')).join('');
+  const runtime=['setup.js','../sprites-start.js','../sprites-single.js','../sprites.js','tweak.js'].map(file=>read(file).toString().replaceAll('\r\n','\n')).join('');
   assert.equal(script.split(';\n').slice(1).join(';\n'),runtime);
 });
 for(const a of sheets)test(a.name+' has transparent, correctly bounded and varied PNG frames',()=>{

@@ -4,7 +4,7 @@ import { Script } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { stillFrame } from './pet/indexed.mjs';
+import { cellRect,stillFrame } from './pet/indexed.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const read = file => readFileSync(join(root, file), 'utf8').replaceAll('\r\n', '\n');
@@ -21,15 +21,32 @@ const original=JSON.parse(read('pet/art/index.json'));
 const goku=JSON.parse(read('pet/art/goku.json'));
 assert.deepEqual([...original.map(a=>a.name),'Goku'],petPrefs[0].options);
 assert.deepEqual(goku.map(a=>a.name),petPrefs.find(p=>p.key==='goku').options);
+// Bridge.m accepts at most 256 KiB per NSData, independently of the JSON size.
+function encodedImage(bytes,name){
+  assert.ok(bytes.length<=0x40000,name+' exceeds the jinsb image limit: '+bytes.length);
+  return bytes.toString('base64');
+}
+function player(tiled=false){
+  return read('sprites-start.js')+read(tiled?'lumi/tiles.js':'sprites-single.js')+read('sprites.js');
+}
 function packSheet(directory,a){
   const png=readFileSync(join(root,directory,'art',a.file));
   assert.equal(png.readUInt32BE(16),(a.width||96)*a.cols);
   assert.equal(png.readUInt32BE(20),(a.height||72)*a.rows);
   assert.ok(a.frames<=a.cols*a.rows && a.frames>(a.rows-1)*a.cols);
-  return {...a,png:png.toString('base64'),still:stillFrame(a,png).toString('base64')};
+  const still=encodedImage(stillFrame(a,png),a.file);
+  if(directory!=='lumi')return {...a,png:encodedImage(png,a.file),still};
+  const tiles=[];
+  for(let row=0;row<a.rows;row+=6)for(let col=0;col<a.cols;col+=5){
+    const cols=Math.min(5,a.cols-col),rows=Math.min(6,a.rows-row);
+    const tile=cellRect(a,png,col,row,cols,rows);
+    tiles.push({col,row,cols,rows,png:encodedImage(tile,a.file)});
+    console.log(a.name,col,row,tile.length,'bytes');
+  }
+  return {...a,tiles,still};
 }
 const sheets=[...original,...goku].map(a=>packSheet('pet',a));
-const petScript='const sheets='+JSON.stringify(sheets)+';\n'+read('pet/setup.js')+read('sprites.js')+read('pet/tweak.js');
+const petScript='const sheets='+JSON.stringify(sheets)+';\n'+read('pet/setup.js')+player()+read('pet/tweak.js');
 new Script(petScript,{filename:'t-pet.js'});
 const petPkg=encode({...petMeta,prefs:petPrefs,script:petScript});
 const petFile='packages/'+petMeta.id+'-'+petMeta.version+'.json';
@@ -45,7 +62,7 @@ function rings(directory){
   const sheets=art.map(a=>packSheet(directory,a));
   const script='const sheets='+JSON.stringify(sheets)+';\n'+
     'const lumi='+(directory==='lumi')+', defaultEffect='+fallback+';\n'+
-    read('sprites.js')+read('orbit/tweak.js');
+    player(directory==='lumi')+read('orbit/tweak.js');
   new Script(script,{filename:directory+'.js'});
   const body=encode({...meta,prefs,script});
   const file='packages/'+meta.id+'-'+meta.version+'.json';

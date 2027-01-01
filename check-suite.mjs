@@ -17,7 +17,7 @@ Object.assign(Node.prototype,{
   addAnimation_forKey_(value,k){(this.anims??={})[k]=value},
   animationForKey_(k){return this.anims?.[k]},removeAnimationForKey_(k){if(this.anims)delete this.anims[k]},
 });
-const track=()=>({setCalculationMode_(){},setDuration_(){},setValues_(){},setRepeatCount_(){},setAnimations_(){}});
+const track=()=>({setCalculationMode_(){},setDuration_(s){this.duration=s},setValues_(v){this.values=v},setRepeatCount_(){},setAnimations_(a){this.axes=a}});
 function exercise(order,ring){
   const packages=[catalog[0],catalog[1],ring];
   const lumi=ring.name==='T-Lumi';
@@ -29,8 +29,11 @@ function exercise(order,ring){
   const classes={ [WINDOW]:{},[HOST]:{},SBSystemApertureController:{},SBSystemApertureViewController:{},
     _SBSystemApertureContainerViewContentView:{},_SBGainMapView:{},_SBSystemApertureGainMapView:{},
     _SBSystemApertureMagiciansCurtainView:{},_SBSystemApertureBackgroundView:{},_SBSystemApertureContainerBackgroundView:{},
-    NSData:{alloc:()=>({initWithBase64EncodedString_options_:v=>v})},
-    UIImage:{imageWithData_:data=>({size:data.length})},
+    NSData:{alloc:()=>({initWithBase64EncodedString_options_:v=>Buffer.from(v,'base64')})},
+    UIImage:{imageWithData_:data=>{
+      if(data.length>0x40000)throw Error('NSData exceeds jinsb limit: '+data.length);
+      return {size:data.length,width:data.readUInt32BE(16),height:data.readUInt32BE(20)};
+    }},
     UIGlassEffect:{effectWithStyle_:()=>({})},
     UIVisualEffectView:{alloc:()=>({initWithEffect_:()=>{
       const v=new Node('UIVisualEffectView');
@@ -71,7 +74,27 @@ function exercise(order,ring){
     assert.ok(Math.abs(y+h/2-top-height/2)<=.26);
     assert.ok(Math.abs(w*238/340-width)<=.26);
     assert.ok(Math.abs(h*62/170-height)<=.26);
-    assert.ok(layer.items[0].animationForKey_(lumi?'tlumi.frames':'torbit.frames'));
+    const sheet=layer.items[0],anim=sheet.animationForKey_(lumi?'tlumi.frames':'torbit.frames');
+    assert.ok(anim);
+    if(lumi){
+      assert.equal(sheet.items.length,4);
+      assert.equal(anim.duration,4);
+      const [xs,ys]=anim.axes.map(axis=>axis.values);
+      assert.equal(xs.length,120);
+      assert.equal(ys.length,120);
+      for(const [i,v] of sheet.items.entries()){
+        assert.equal(v.imageValue.width,1700);
+        assert.equal(v.imageValue.height,1020);
+        assert.deepEqual(v.rect,[i%2*5*w,Math.floor(i/2)*6*h,5*w,6*h]);
+      }
+      for(let n=0;n<120;n++){
+        const x=sheet.rect[2]/2-xs[n],y=sheet.rect[3]/2-ys[n];
+        assert.equal(x,(n%10)*w);
+        assert.equal(y,Math.floor(n/10)*h);
+        assert.equal(sheet.items.filter(({rect:[l,t,sw,sh]})=>
+          x>=l && x+w<=l+sw && y>=t && y+h<=t+sh).length,1);
+      }
+    }
   };
   const root=f.badge();
   const verify=()=>{
@@ -107,6 +130,17 @@ function exercise(order,ring){
     }
   }
   host.rect=[126.5,8,122,36];second();verify();
+  if(lumi){
+    f.power=true;second();
+    const sheet=orbit()[0].items[0];
+    assert.equal(sheet.items.length,1);
+    assert.equal(sheet.items[0].imageValue.width,340);
+    assert.ok(!sheet.animationForKey_('tlumi.frames'));
+    f.power=false;second();verify();
+    f.lit=false;for(let n=0;n<8;n++)second();
+    assert.equal(sheet.items.length,0);
+    f.lit=true;second();verify();
+  }
   const cc=new Node('CCUIModularControlCenterOverlayViewController');
   for(let i=0;i<50;i++){
     sessions[0].prefs.mode=['Transparent','Glass Lite','Liquid Glass','Original'][i%4];

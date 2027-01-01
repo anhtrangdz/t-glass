@@ -1,11 +1,11 @@
 {
   "id": "io.github.anhtrangdz.tlumi",
   "name": "T-Lumi",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": "anhtrangdz",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Hoa vũ, Trăng ngọc và Điệp mộng chạy quanh Dynamic Island. Tắt T-Orbit khi dùng để tránh chồng hiệu ứng.",
+  "description": "Sửa lỗi nạp ảnh cho Hoa vũ, Trăng ngọc và Điệp mộng. Giữ nguyên 120 khung hình mỗi mẫu. Tắt T-Orbit khi dùng.",
   "prefs": [
     {
       "kind": "choice", "key": "effect", "title": "Hiệu ứng",
