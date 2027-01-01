@@ -1,0 +1,35 @@
+[
+  {
+    "name": "Hoa vũ",
+    "file": "hana.png",
+    "cols": 10,
+    "rows": 12,
+    "frames": 120,
+    "duration": 4,
+    "width": 340,
+    "height": 170,
+    "poster": 0
+  },
+  {
+    "name": "Trăng ngọc",
+    "file": "lunar.png",
+    "cols": 10,
+    "rows": 12,
+    "frames": 120,
+    "duration": 4,
+    "width": 340,
+    "height": 170,
+    "poster": 0
+  },
+  {
+    "name": "Điệp mộng",
+    "file": "wings.png",
+    "cols": 10,
+    "rows": 12,
+    "frames": 120,
+    "duration": 4,
+    "width": 340,
+    "height": 170,
+    "poster": 0
+  }
+]

@@ -1,0 +1,21 @@
+{
+  "id": "io.github.anhtrangdz.tlumi",
+  "name": "T-Lumi",
+  "version": "0.1.0",
+  "author": "anhtrangdz",
+  "section": "Status Bar",
+  "only": "bar",
+  "description": "Hoa vũ, Trăng ngọc và Điệp mộng chạy quanh Dynamic Island. Tắt T-Orbit khi dùng để tránh chồng hiệu ứng.",
+  "prefs": [
+    {
+      "kind": "choice", "key": "effect", "title": "Hiệu ứng",
+      "options": ["Hoa vũ", "Trăng ngọc", "Điệp mộng"],
+      "default": "Hoa vũ"
+    },
+    {
+      "kind": "choice", "key": "speed", "title": "Tốc độ",
+      "options": ["Êm", "Bình thường", "Nhanh"],
+      "default": "Bình thường"
+    }
+  ]
+}

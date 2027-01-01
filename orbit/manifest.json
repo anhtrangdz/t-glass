@@ -1,15 +1,15 @@
 {
   "id": "io.github.anhtrangdz.torbit",
   "name": "T-Orbit",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "anhtrangdz · Blooming Sakura by tiopalada (CC0)",
   "section": "Status Bar",
   "only": "bar",
-  "description": "Bảy hiệu ứng pixel chạy quanh Dynamic Island.",
+  "description": "Khôi phục Anh đào bản 0.1.0. Giữ Bướm lam, Thiên hà và Song tinh.",
   "prefs": [
     {
       "kind": "choice", "key": "effect", "title": "Hiệu ứng",
-      "options": ["Đêm hội", "Bướm lam", "Lá phong", "Anh đào", "Thiên hà", "Băng tinh", "Song tinh"],
+      "options": ["Bướm lam", "Anh đào", "Thiên hà", "Song tinh"],
       "default": "Anh đào"
     },
     {

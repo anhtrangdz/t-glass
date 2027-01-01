@@ -1,20 +1,28 @@
 # T-Glass 0.8.2 cho jinsb
 
-Nguồn này cũng có **[T-Pet 0.3.2](pet/README.md)** và **T-Orbit 0.2.0**. Làm mới **Sources** rồi cài từng gói muốn dùng.
+Nguồn này cũng có **[T-Pet 0.3.2](pet/README.md)**, **T-Orbit 0.2.1** và **T-Lumi 0.1.0**.
 
-## T-Orbit
+## Hiệu ứng quanh Dynamic Island
 
-Làm mới **Sources**, chọn **T-Orbit → Update** (hoặc **Install** khi cài lần đầu), bật gói rồi nhấn **Insert**.
+Làm mới **Sources**. Chọn **Update** để cập nhật T-Orbit hoặc **Install** để thêm T-Lumi. Chỉ bật một trong hai gói hiệu ứng để tránh hai lớp chạy chồng nhau, sau đó nhấn **Insert**. Bạn có thể giữ cả hai gói trên máy.
 
-Bản 0.2.0 thêm **Đêm hội** với đèn lồng và pháo hoa, **Lá phong** đỏ vàng và **Băng tinh** với hoa tuyết xoay. **Anh đào** có tám bông rải đều, xen cánh hoa nhỏ bay liên tục quanh viền. Ba mẫu còn lại là **Bướm lam**, **Thiên hà** và **Song tinh**.
+### T-Lumi 0.1.0
 
-Nếu lựa chọn cũ là Bộc phát khí, Lôi quang hoặc Sao chổi, gói sẽ dùng Anh đào cho đến khi bạn chọn mẫu khác. Có ba tốc độ gồm Êm, Bình thường (mặc định) và Nhanh.
+Chọn **Hoa vũ** để xem hoa hồng và trắng nở theo nhịp, thả cánh trên hai vệt sáng ngắn. **Trăng ngọc** có trăng khuyết vàng, sao và giọt pha lê xanh. **Điệp mộng** có hai đôi bướm xanh tím vỗ cánh xen kẽ những đoạn lượn.
 
-Hiệu ứng bám theo vị trí và kích thước Dynamic Island đã bật sẵn. Khi mở rộng trình phát, hiệu ứng tạm ẩn và tự hiện lại khi thu nhỏ. Gói chuyển sang ảnh tĩnh khi bật tiết kiệm pin hoặc khi iOS báo nhiệt độ ở mức nghiêm trọng. Phần hiệu ứng vượt mép màn hình sẽ bị cắt.
+Ba mẫu do dự án tự vẽ. Tham khảo cách thể hiện chuyển động trong [Blooming Sakura của tiopalada](https://opengameart.org/content/spring-vfx-pack), [Butterfly của PixelFx](https://pixelfx.io/effects/critters/butterfly/) và chi tiết trang sức từ [Apart](https://www.apart.pl/bizuteria/naszyjnik-srebrny-z-cyrkonia-ksiezyc-gwiazda/74323). Mỗi vòng gồm 120 khung trong 4 giây ở tốc độ Bình thường. Chạy `node lumi/render.mjs` với Playwright và Chrome để xuất ảnh từ [mã vẽ](lumi/design.js).
 
-Mỗi vòng có 120 khung hình trong 6 giây ở tốc độ bình thường. Gói chỉ giải mã ảnh của mẫu đang chọn. Hiệu ứng Anh đào sử dụng Blooming Sakura từ [Spring VFX Pack của tiopalada](https://opengameart.org/content/spring-vfx-pack), giấy phép CC0.
+### T-Orbit 0.2.1
 
-Tải [bản xem trước](orbit/T-Orbit.html) về rồi mở trong trình duyệt để thử cả bảy mẫu. Chạy `node orbit/render.mjs` với Playwright và Chrome để xuất lại ảnh từ bản xem trước, sau đó chạy `node build.mjs` để đóng gói.
+**Anh đào** dùng lại chính xác hoạt ảnh của 0.1.0 từ [Spring VFX Pack của tiopalada](https://opengameart.org/content/spring-vfx-pack), giấy phép CC0. Còn có **Bướm lam**, **Thiên hà** và **Song tinh**. Nếu tên hiệu ứng đã lưu không còn trong danh sách, gói sẽ dùng Anh đào. Mỗi vòng gồm 120 khung trong 6 giây ở tốc độ Bình thường.
+
+Tải [bản xem trước](orbit/T-Orbit.html) về rồi mở trong trình duyệt. Chạy `node orbit/render.mjs` với Playwright và Chrome để xuất lại ba mẫu, giữ nguyên ảnh Anh đào gốc. Chạy `node build.mjs` để đóng gói.
+
+### Hoạt động trên máy
+
+Cả hai gói đều bám theo Dynamic Island đang bật và có ba tốc độ Êm, Bình thường, Nhanh. Mỗi gói chỉ giải mã ảnh của hiệu ứng đang chọn. Khi mở rộng trình phát, hiệu ứng tạm ẩn và tự hiện lại khi thu nhỏ. Gói chuyển sang ảnh tĩnh khi bật tiết kiệm pin hoặc khi iOS báo nhiệt độ ở mức nghiêm trọng. Phần hiệu ứng vượt mép màn hình sẽ bị cắt.
+
+## T-Glass
 
 T-Glass chỉnh nền và viền Dynamic Island đã bật sẵn trên iPhone SE 3. Gói giữ nguyên trình phát và sóng nhạc do iOS vẽ, không ghi MobileGestalt và không thay đổi DuoBar.
 

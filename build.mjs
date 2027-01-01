@@ -35,27 +35,32 @@ const petPkg=encode({...petMeta,prefs:petPrefs,script:petScript});
 const petFile='packages/'+petMeta.id+'-'+petMeta.version+'.json';
 const petHash=createHash('sha256').update(petPkg).digest('hex');
 repo.packages.push({...petMeta,file:petFile,sha256:petHash});
-const {prefs:orbitPrefs,...orbitMeta}=JSON.parse(read('orbit/manifest.json'));
-const orbitArt=JSON.parse(read('orbit/art/index.json'));
-assert.deepEqual(orbitArt.map(a=>a.name),orbitPrefs[0].options);
-const orbitSheets=orbitArt.map(a=>packSheet('orbit',a));
-const orbitScript='const sheets='+JSON.stringify(orbitSheets)+';\n'+read('sprites.js')+read('orbit/tweak.js');
-new Script(orbitScript,{filename:'t-orbit.js'});
-const orbitPkg=encode({...orbitMeta,prefs:orbitPrefs,script:orbitScript});
-const orbitFile='packages/'+orbitMeta.id+'-'+orbitMeta.version+'.json';
-const orbitHash=createHash('sha256').update(orbitPkg).digest('hex');
-repo.packages.push({...orbitMeta,file:orbitFile,sha256:orbitHash});
-// jinsb/Sources.m checks the complete UTF-8 download, including JSON and base64.
-const catalog=encode(repo);
-for(const [name,body,limit] of [[file,pkg,2*1024*1024],[petFile,petPkg,2*1024*1024],[orbitFile,orbitPkg,2*1024*1024],['repo.json',catalog,8*1024*1024]]){
+function rings(directory){
+  const {prefs,...meta}=JSON.parse(read(directory+'/manifest.json'));
+  const art=JSON.parse(read(directory+'/art/index.json'));
+  const selector=prefs.find(p=>p.key==='effect');
+  assert.deepEqual(art.map(a=>a.name),selector.options);
+  const fallback=selector.options.indexOf(selector.default);
+  assert.ok(fallback>=0);
+  const sheets=art.map(a=>packSheet(directory,a));
+  const script='const sheets='+JSON.stringify(sheets)+';\n'+
+    'const lumi='+(directory==='lumi')+', defaultEffect='+fallback+';\n'+
+    read('sprites.js')+read('orbit/tweak.js');
+  new Script(script,{filename:directory+'.js'});
+  const body=encode({...meta,prefs,script});
+  const file='packages/'+meta.id+'-'+meta.version+'.json';
+  const sha256=createHash('sha256').update(body).digest('hex');
+  repo.packages.push({...meta,file,sha256});
+  return [file,body];
+}
+const outputs=[[file,pkg],[petFile,petPkg],rings('orbit'),rings('lumi'),['repo.json',encode(repo)]];
+// Check each UTF-8 download including JSON and base64 before changing the catalog.
+for(const [name,body] of outputs){
+  const limit=(name==='repo.json'?8:2)*1024*1024;
   const size=Buffer.byteLength(body,'utf8');
   assert.ok(size<=limit,`${name}: ${size} bytes exceeds jinsb limit of ${limit}`);
   console.log(name,size,'bytes,',limit-size,'bytes free');
 }
-mkdirSync(join(root, 'packages'), { recursive: true });
-writeFileSync(join(root, file), pkg);
-writeFileSync(join(root, petFile),petPkg);
-writeFileSync(join(root, orbitFile),orbitPkg);
-writeFileSync(join(root, 'repo.json'), catalog);
-console.log(file, sha256);
-console.log(petFile,petHash);
+mkdirSync(join(root,'packages'),{recursive:true});
+for(const [name,body] of outputs)writeFileSync(join(root,name),body);
+for(const entry of repo.packages)console.log(entry.file,entry.sha256);

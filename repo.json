@@ -26,13 +26,24 @@
     {
       "id": "io.github.anhtrangdz.torbit",
       "name": "T-Orbit",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "author": "anhtrangdz · Blooming Sakura by tiopalada (CC0)",
       "section": "Status Bar",
       "only": "bar",
-      "description": "Bảy hiệu ứng pixel chạy quanh Dynamic Island.",
-      "file": "packages/io.github.anhtrangdz.torbit-0.2.0.json",
-      "sha256": "ef78d72d850cae3db2869ef68bb4af9102b0bd1c1f0ae48537aedacb10360305"
+      "description": "Khôi phục Anh đào bản 0.1.0. Giữ Bướm lam, Thiên hà và Song tinh.",
+      "file": "packages/io.github.anhtrangdz.torbit-0.2.1.json",
+      "sha256": "1c0c7aa84ba6aa26d2620f9db5b9d32768f453ab9ae808a086bb01d990eadd99"
+    },
+    {
+      "id": "io.github.anhtrangdz.tlumi",
+      "name": "T-Lumi",
+      "version": "0.1.0",
+      "author": "anhtrangdz",
+      "section": "Status Bar",
+      "only": "bar",
+      "description": "Hoa vũ, Trăng ngọc và Điệp mộng chạy quanh Dynamic Island. Tắt T-Orbit khi dùng để tránh chồng hiệu ứng.",
+      "file": "packages/io.github.anhtrangdz.tlumi-0.1.0.json",
+      "sha256": "b58d36788ae2184c6cef4c0b467b5ac1609d511bc02f162c0f692b55dffed753"
     }
   ]
 }

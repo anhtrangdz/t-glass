@@ -1,7 +1,7 @@
 // Render the approved T-Orbit preview as transparent, indexed sprite sheets.
 import {chromium} from 'playwright';
 import {pathToFileURL} from 'node:url';
-import {writeFileSync} from 'node:fs';
+import {writeFileSync,readFileSync} from 'node:fs';
 import {indexed} from '../pet/indexed.mjs';
 const file=name=>new URL('art/'+name,import.meta.url);
 
@@ -13,7 +13,15 @@ try{
   await page.goto(preview.href);
   await page.evaluate(()=>blossoms.decode());
   const assets=[];
-  for(let i=0;i<7;i++){
+  const originals=JSON.parse(readFileSync(file('index.json')));
+  for(const [i,source] of originals.entries()){
+    if(source.name==='Anh đào'){
+      const src=await page.evaluate(()=>blossoms.src);
+      const png=Buffer.from(src.split(',')[1],'base64');
+      if(!png.equals(readFileSync(file(source.file))))throw Error('0.1.0 Sakura sheet mismatch');
+      assets.push(source);
+      continue;
+    }
     const {meta,data}=await page.evaluate(i=>{
       const width=224,height=112,cols=8,rows=15,frames=cols*rows,duration=6;
       const canvas=make(width*cols,height*rows);
@@ -45,6 +53,8 @@ try{
       return {meta,data:btoa(data)};
     },i);
     const png=indexed(meta.width*meta.cols,meta.height*meta.rows,quantize(Buffer.from(data,'base64'),63));
+    if(meta.name!==source.name)throw Error('Preview order mismatch');
+    meta.file=source.file;
     writeFileSync(file(meta.file),png);
     assets.push(meta);
     console.log(meta.name,png.length);

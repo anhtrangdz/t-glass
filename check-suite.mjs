@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {scene,Node,Ink,entry} from '../t-duobar/mock.mjs';
 const read=name=>JSON.parse(readFileSync(new URL(name,import.meta.url)));
-const packages=read('repo.json').packages.map(p=>read(p.file));
+const catalog=read('repo.json').packages.map(p=>read(p.file));
 const WINDOW='SBSystemApertureWindow',HOST='SBSystemApertureContainerView';
 Object.assign(Node.prototype,{
   class(){return this.name},backgroundColor(){return this.fill||null},contentView(){return this.items[0]},
@@ -18,7 +18,9 @@ Object.assign(Node.prototype,{
   animationForKey_(k){return this.anims?.[k]},removeAnimationForKey_(k){if(this.anims)delete this.anims[k]},
 });
 const track=()=>({setCalculationMode_(){},setDuration_(){},setValues_(){},setRepeatCount_(){},setAnimations_(){}});
-function exercise(order){
+function exercise(order,ring){
+  const packages=[catalog[0],catalog[1],ring];
+  const lumi=ring.name==='T-Lumi';
   const f=scene({prefs:{showClock:true,carrierText:'Test',signalSide:'Trái',carrierSide:'Trái'},
     prepare(f){f.bar.windowRef=new Node('UIWindow')}});
   const win=new Node(WINDOW,[0,0,375,667]);win.windowRef=win;win.rootViewController=()=>null;
@@ -58,7 +60,7 @@ function exercise(order){
     });
   }
   const pet=()=>win.items.filter(v=>v.tag()===0x54504554);
-  const orbit=()=>win.items.filter(v=>v.tag()===0x544f5242);
+  const orbit=()=>win.items.filter(v=>v.tag()===(lumi?0x544c554d:0x544f5242));
   const checkOrbit=()=>{
     assert.equal(orbit().length,1,sessions[2].logs.join());
     const layer=orbit()[0], [x,y,w,h]=layer.rect;
@@ -69,7 +71,7 @@ function exercise(order){
     assert.ok(Math.abs(y+h/2-top-height/2)<=.26);
     assert.ok(Math.abs(w*238/340-width)<=.26);
     assert.ok(Math.abs(h*62/170-height)<=.26);
-    assert.ok(layer.items[0].animationForKey_('torbit.frames'));
+    assert.ok(layer.items[0].animationForKey_(lumi?'tlumi.frames':'torbit.frames'));
   };
   const root=f.badge();
   const verify=()=>{
@@ -136,7 +138,9 @@ function exercise(order){
   checkOrbit();sessions[2].toggle(false);assert.equal(orbit().length,0);
   sessions[0].toggle(false);assert.equal(host.borderWidth(),0);assert.equal(f.badge(),root);
   f.toggle(false);assert.equal(f.battery.hidden,false);
-  console.log(entry.version,order.map(i=>packages[i].version).join(' + '),
+  console.log(ring.name,entry.version,order.map(i=>packages[i].version).join(' + '),
     registry.size,'distinct events, 60s idle, 50 Control Center and wake cycles OK');
 }
-for(const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]) exercise(order);
+for(const ring of catalog.slice(2)){
+  for(const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]) exercise(order,ring);
+}

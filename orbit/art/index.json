@@ -1,29 +1,7 @@
 [
   {
-    "name": "Đêm hội",
-    "file": "orbit-1.png",
-    "cols": 8,
-    "rows": 15,
-    "frames": 120,
-    "duration": 6,
-    "width": 224,
-    "height": 112,
-    "poster": 0
-  },
-  {
     "name": "Bướm lam",
     "file": "orbit-2.png",
-    "cols": 8,
-    "rows": 15,
-    "frames": 120,
-    "duration": 6,
-    "width": 224,
-    "height": 112,
-    "poster": 0
-  },
-  {
-    "name": "Lá phong",
-    "file": "orbit-3.png",
     "cols": 8,
     "rows": 15,
     "frames": 120,
@@ -46,17 +24,6 @@
   {
     "name": "Thiên hà",
     "file": "orbit-5.png",
-    "cols": 8,
-    "rows": 15,
-    "frames": 120,
-    "duration": 6,
-    "width": 224,
-    "height": 112,
-    "poster": 0
-  },
-  {
-    "name": "Băng tinh",
-    "file": "orbit-6.png",
     "cols": 8,
     "rows": 15,
     "frames": 120,
